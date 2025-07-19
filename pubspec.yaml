@@ -46,7 +46,10 @@ flutter_icons:
   adaptive_icon_foreground: "assets/icon.png"
 
 flutter_native_splash:
-  color: "#ffffff"
-  image: assets/mascot_splash.png # ✅ Your mascot splash image
-  fullscreen: true
-  android_gravity: fill
+  color: "#ffffff" # Background color (matches app theme)
+  image: assets/mascot_splash.png # Mascot image (centered)
+  android_gravity: center # Prevent stretching
+  fullscreen: true # Use full screen splash
+
+  android: true
+  ios: true
