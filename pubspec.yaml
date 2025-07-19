@@ -1,0 +1,52 @@
+name: scangas
+description: A gas delivery app frontend
+publish_to: "none"
+
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # Core Plugins
+  qr_code_scanner:
+    path: local_packages/qr_code_scanner-1.0.1
+  google_maps_flutter: ^2.5.0
+  geolocator: ^14.0.2
+  fluttertoast: ^8.2.2
+  cupertino_icons: ^1.0.6
+  google_fonts: ^6.1.0
+  permission_handler: ^11.3.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_launcher_icons: ^0.13.1
+  flutter_native_splash: ^2.3.10 # ✅ Added this
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/mascot_splash.png # ✅ Splash mascot
+    - assets/mascot.png
+    - assets/icon.png
+    - assets/gas_frame.png
+    - assets/splash.png
+    - assets/sign_up.png
+
+flutter_icons:
+  android: true
+  ios: true
+  image_path: "assets/icon.png"
+  adaptive_icon_background: "#ffffff"
+  adaptive_icon_foreground: "assets/icon.png"
+
+flutter_native_splash:
+  color: "#ffffff"
+  image: assets/mascot_splash.png # ✅ Your mascot splash image
+  fullscreen: true
+  android_gravity: fill

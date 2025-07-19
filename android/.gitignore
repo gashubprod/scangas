@@ -1,0 +1,68 @@
+gradle-wrapper.jar
+/.gradle
+/captures/
+/gradlew
+/gradlew.bat
+/local.properties
+GeneratedPluginRegistrant.java
+.cxx/
+
+# Remember to never publicly share your keystore.
+# See https://flutter.dev/to/reference-keystore
+key.properties
+**/*.keystore
+**/*.jks
+# Flutter
+.dart_tool/
+.packages
+.pub-cache/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+.flutter-versions
+.melon/
+
+# Android
+**/android/.gradle/
+**/android/local.properties
+**/android/app/debug
+**/android/app/release
+**/android/key.properties
+
+# iOS
+**/ios/Flutter/App.framework
+**/ios/Flutter/Flutter.framework
+**/ios/Flutter/Flutter.podspec
+**/ios/.generated/
+**/ios/Pods
+**/ios/.symlinks/
+**/ios/Flutter/ephemeral/
+**/ios/Flutter/.last_build_id
+
+# macOS
+**/macos/Flutter/ephemeral/
+**/macos/.generated/
+
+# Web
+**/web/.dart_tool/
+
+# Windows
+**/windows/Flutter/ephemeral/
+**/windows/.generated/
+
+# Linux
+**/linux/Flutter/ephemeral/
+**/linux/.generated/
+
+# VS Code & IntelliJ
+.vscode/
+.idea/
+
+# Others
+*.iml
+*.log
+.DS_Store
+*.swp
+*.lock
+*.bak
+*.tmp
