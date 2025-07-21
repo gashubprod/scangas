@@ -31,11 +31,12 @@ class ScanGasApp extends StatelessWidget {
         '/signup': (context) => const SignUpScreen(),
         '/otp': (context) => const OtpScreen(),
         '/scan': (context) => const ScanScreen(), 
-        '/confirm': (context) => const ConfirmOrderScreen(),
+        '/confirm_order': (context) => const ConfirmOrderScreen(),
         '/track': (context) => const DriverTrackingScreen(),
         '/payment': (context) => const PaymentScreen(),
         '/receipt': (context) => const ReceiptScreen(),
         '/order-history': (context) => const OrderHistoryScreen(),
+        
       },
     );
   }
