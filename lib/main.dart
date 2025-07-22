@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'screens/sign_up_screen.dart'; // ✅ Corrected
 import 'screens/otp_screen.dart';
-import 'screens/confirm_order_screen.dart';
+import 'screens/confirm_order_screen.dart' as confirm_order;
 import 'screens/driver_tracking_screen.dart';
 import 'screens/payment_screen.dart';
 import 'screens/receipt_screen.dart';
@@ -31,7 +31,7 @@ class ScanGasApp extends StatelessWidget {
         '/signup': (context) => const SignUpScreen(),
         '/otp': (context) => const OtpScreen(),
         '/scan': (context) => const ScanScreen(), 
-        '/confirm_order': (context) => const ConfirmOrderScreen(),
+        '/confirm_order': (context) => const confirm_order.ConfirmOrderScreen(),
         '/track': (context) => const DriverTrackingScreen(),
         '/payment': (context) => const PaymentScreen(),
         '/receipt': (context) => const ReceiptScreen(),

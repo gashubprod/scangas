@@ -42,6 +42,7 @@ flutter:
     - assets/gassy.png
     - assets/otp_mascot.png
     - assets/sign_up_mascot.png
+    - assets/progas_6kg.png
 
 flutter_icons:
   android: true

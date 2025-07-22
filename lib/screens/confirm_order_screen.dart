@@ -1,520 +1,869 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
-import 'package:geolocator/geolocator.dart';
+import 'package:flutter/services.dart';
+import 'dart:async';
 import 'dart:convert';
 
 class ConfirmOrderScreen extends StatefulWidget {
-  const ConfirmOrderScreen({super.key});
+  final String? qrCode;
+
+  const ConfirmOrderScreen({
+    super.key,
+    this.qrCode,
+  });
 
   @override
   State<ConfirmOrderScreen> createState() => _ConfirmOrderScreenState();
 }
 
-class _ConfirmOrderScreenState extends State<ConfirmOrderScreen> {
-  String? _location;
-  Map<String, dynamic>? _qrData;
-  String? _rawQrCode;
-  final TextEditingController _notesController = TextEditingController();
-  bool _isLoadingLocation = true;
-
-  // Default gas cylinder info (fallback)
-  Map<String, dynamic> _defaultGasInfo = {
-    'size': '13kg',
-    'brand': 'Total Kenya',
-    'type': 'LPG Cylinder',
-    'price': 'KSh 2,500'
-  };
+class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
+    with TickerProviderStateMixin {
+  bool _isLoading = false;
+  String? _errorMessage;
+  Map<String, dynamic>? _productData;
+  late AnimationController _slideController;
+  late AnimationController _fadeController;
+  late Animation<Offset> _slideAnimation;
+  late Animation<double> _fadeAnimation;
+  final TextEditingController _noteController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
-    _fetchLocation();
+    _setupAnimations();
+    _processQRCode();
   }
 
-  Future<void> _fetchLocation() async {
-    try {
-      bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
-      if (!serviceEnabled) {
-        setState(() {
-          _location = "Location services disabled";
-          _isLoadingLocation = false;
-        });
-        return;
-      }
+  void _setupAnimations() {
+    _slideController = AnimationController(
+      duration: const Duration(milliseconds: 800),
+      vsync: this,
+    );
+    _fadeController = AnimationController(
+      duration: const Duration(milliseconds: 600),
+      vsync: this,
+    );
 
-      LocationPermission permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-        if (permission == LocationPermission.denied) {
-          setState(() {
-            _location = "Location permissions denied";
-            _isLoadingLocation = false;
-          });
-          return;
-        }
-      }
+    _slideAnimation = Tween<Offset>(
+      begin: const Offset(0, 0.3),
+      end: Offset.zero,
+    ).animate(CurvedAnimation(
+      parent: _slideController,
+      curve: Curves.easeOutCubic,
+    ));
 
-      if (permission == LocationPermission.deniedForever) {
-        setState(() {
-          _location = "Location permissions permanently denied";
-          _isLoadingLocation = false;
-        });
-        return;
-      }
+    _fadeAnimation = Tween<double>(
+      begin: 0.0,
+      end: 1.0,
+    ).animate(CurvedAnimation(
+      parent: _fadeController,
+      curve: Curves.easeOut,
+    ));
+  }
 
-      final pos = await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.high,
-      );
-      
+  void _processQRCode() {
+    if (widget.qrCode == null || widget.qrCode!.isEmpty) {
       setState(() {
-        _location = "Lat: ${pos.latitude.toStringAsFixed(5)}, Lng: ${pos.longitude.toStringAsFixed(5)}";
-        _isLoadingLocation = false;
+        _errorMessage = 'No QR code provided';
       });
-    } catch (e) {
-      setState(() {
-        _location = "Failed to get location: ${e.toString()}";
-        _isLoadingLocation = false;
-      });
-    }
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    
-    // Get the arguments passed from scan screen
-    final arguments = ModalRoute.of(context)?.settings.arguments;
-    
-    if (arguments != null) {
-      if (arguments is Map<String, dynamic>) {
-        // If arguments is a map (as passed from scan screen)
-        _rawQrCode = arguments['qrCode'] as String?;
-      } else if (arguments is String) {
-        // If arguments is just a string
-        _rawQrCode = arguments;
-      }
-      
-      // Parse QR code data
-      _parseQrData(_rawQrCode);
-    }
-  }
-
-  void _parseQrData(String? qrCode) {
-    if (qrCode == null || qrCode.isEmpty) {
-      _qrData = _defaultGasInfo;
       return;
     }
 
+    debugPrint('ConfirmOrderScreen initialized with QR: ${widget.qrCode}');
+    setState(() {
+      _isLoading = true;
+    });
+
+    // Simulate processing and parse QR code data
+    Timer(const Duration(seconds: 1), () {
+      if (mounted) {
+        _parseQRCodeData();
+        setState(() {
+          _isLoading = false;
+        });
+        _slideController.forward();
+        _fadeController.forward();
+      }
+    });
+  }
+
+  void _parseQRCodeData() {
     try {
       // Try to parse as JSON first
-      final decoded = jsonDecode(qrCode);
-      if (decoded is Map<String, dynamic>) {
-        _qrData = decoded;
-        return;
-      }
+      final Map<String, dynamic> data = jsonDecode(widget.qrCode!);
+      // Remove any location from QR data - we'll use device location instead
+      data.remove('location');
+      setState(() {
+        _productData = data;
+      });
     } catch (e) {
-      // Not JSON, try other parsing methods
+      // If not JSON, try to extract from string format
+      String qrData = widget.qrCode!.toLowerCase();
+
+      // Example parsing for "progas 6kg" or similar formats
+      Map<String, dynamic> parsedData = {};
+
+      if (qrData.contains('progas')) {
+        parsedData['brand'] = 'ProGas';
+        if (qrData.contains('6kg') || qrData.contains('6 kg')) {
+          parsedData['weight'] = '6kg';
+          parsedData['price'] = 1500.00;
+        } else if (qrData.contains('13kg') || qrData.contains('13 kg')) {
+          parsedData['weight'] = '13kg';
+          parsedData['price'] = 2000.00;
+        }
+      } else if (qrData.contains('sangas')) {
+        parsedData['brand'] = 'SanGas';
+        if (qrData.contains('6kg') || qrData.contains('6 kg')) {
+          parsedData['weight'] = '6kg';
+          parsedData['price'] = 1600.00;
+        } else if (qrData.contains('13kg') || qrData.contains('13 kg')) {
+          parsedData['weight'] = '13kg';
+          parsedData['price'] = 2100.00;
+        }
+      }
+
+      // Default fallback
+      if (parsedData.isEmpty) {
+        parsedData = {
+          'brand': 'ProGas',
+          'weight': '6kg',
+          'price': 1500.00,
+        };
+      }
+
+      setState(() {
+        _productData = parsedData;
+      });
     }
 
-    try {
-      // Try to parse as key-value pairs (e.g., "size=13kg,brand=Total,price=2500")
-      if (qrCode.contains('=')) {
-        Map<String, dynamic> parsedData = {};
-        final pairs = qrCode.split(',');
-        
-        for (String pair in pairs) {
-          final keyValue = pair.split('=');
-          if (keyValue.length == 2) {
-            parsedData[keyValue[0].trim()] = keyValue[1].trim();
-          }
-        }
-        
-        if (parsedData.isNotEmpty) {
-          // Merge with default data
-          _qrData = {..._defaultGasInfo, ...parsedData};
-          return;
-        }
-      }
-    } catch (e) {
-      debugPrint('Error parsing QR as key-value pairs: $e');
-    }
+    // Always use device location instead of QR location
+    _setDeviceLocation();
+  }
 
-    // If all parsing fails, use the raw QR code with default info
-    _qrData = {
-      ..._defaultGasInfo,
-      'qrCode': qrCode,
-      'scannedAt': DateTime.now().toIso8601String(),
-    };
+  void _setDeviceLocation() {
+    // Use device's current location - you can integrate with geolocator package
+    // For now, using Nairobi as the base location
+    if (_productData != null) {
+      setState(() {
+        _productData!['location'] = 'Nairobi, Kenya'; // Device location
+      });
+    }
+  }
+
+  String _getImagePath() {
+    if (_productData == null) return 'assets/progas_6kg.png';
+
+    String brand = _productData!['brand']?.toString().toLowerCase() ?? 'progas';
+    String weight = _productData!['weight']?.toString() ?? '6kg';
+
+    return 'assets/${brand}_${weight}.png';
   }
 
   void _confirmOrder() {
-    if (_location == null || _location!.contains('denied') || _location!.contains('disabled')) {
-      _showLocationErrorDialog();
-      return;
-    }
+    HapticFeedback.mediumImpact();
+    debugPrint('Confirming order with QR: ${widget.qrCode}');
 
-    final notes = _notesController.text.trim();
-    
-    final orderData = {
-      'qrData': _qrData,
-      'rawQrCode': _rawQrCode,
-      'location': _location,
-      'notes': notes,
-      'timestamp': DateTime.now().toIso8601String(),
-    };
-
-    debugPrint("Order Confirmed: ${jsonEncode(orderData)}");
-
-    // Navigate to tracking screen with order data
-    Navigator.pushNamed(
-      context, 
-      '/track',
-      arguments: orderData,
-    );
-  }
-
-  void _showLocationErrorDialog() {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Location Required'),
-        content: const Text(
-          'We need your location to deliver the gas cylinder. Please enable location services and grant permission.',
+      barrierDismissible: false,
+      builder: (context) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        elevation: 0,
+        backgroundColor: Colors.transparent,
+        child: Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(24),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.15),
+                blurRadius: 40,
+                offset: const Offset(0, 20),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 80,
+                height: 80,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFF7B2F).withOpacity(0.1),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.check_circle,
+                  size: 50,
+                  color: Color(0xFFFF7B2F),
+                ),
+              ),
+              const SizedBox(height: 20),
+              const Text(
+                'Order Confirmed!',
+                style: TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF2C3E50),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Your ${_productData?['brand'] ?? 'Gas'} ${_productData?['weight'] ?? ''} order has been confirmed!',
+                style: const TextStyle(
+                  fontSize: 16,
+                  color: Color(0xFF7F8C8D),
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 24),
+              Container(
+                width: double.infinity,
+                height: 56,
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFFFF7B2F), Color(0xFFFFA726)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(28),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFFFF7B2F).withOpacity(0.4),
+                      blurRadius: 20,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: ElevatedButton(
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    Navigator.of(context).pop();
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.transparent,
+                    shadowColor: Colors.transparent,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(28),
+                    ),
+                  ),
+                  child: const Text(
+                    'OK',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(context);
-              _fetchLocation();
-            },
-            child: const Text('Retry'),
-          ),
-        ],
       ),
     );
   }
 
+  void _goBack() {
+    HapticFeedback.lightImpact();
+    Navigator.pop(context);
+  }
+
   @override
   void dispose() {
-    _notesController.dispose();
+    _slideController.dispose();
+    _fadeController.dispose();
+    _noteController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final screenHeight = MediaQuery.of(context).size.height;
+    final keyboardHeight = MediaQuery.of(context).viewInsets.bottom;
+    final isKeyboardVisible = keyboardHeight > 0;
+
     return Scaffold(
-      backgroundColor: const Color(0xFFF8F9FA),
-      appBar: AppBar(
-        backgroundColor: const Color(0xFFFF7B2F),
-        elevation: 0,
-        title: Text(
-          "Confirm Order",
-          style: GoogleFonts.poppins(
-            color: Colors.white,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, color: Colors.white),
-          onPressed: () => Navigator.pop(context),
-        ),
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24.0),
+      resizeToAvoidBottomInset: true,
+      backgroundColor: const Color(0xFFE8F4FD),
+      body: SafeArea(
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Gassy mascot header
-            Center(
-              child: Column(
+            // Custom App Bar - Fixed height
+            Container(
+              height: 60,
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Row(
                 children: [
                   Container(
-                    width: 120,
-                    height: 120,
+                    width: 40,
+                    height: 40,
                     decoration: BoxDecoration(
-                      shape: BoxShape.circle,
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
                       boxShadow: [
                         BoxShadow(
-                          color: const Color(0xFFFF7B2F).withOpacity(0.3),
-                          blurRadius: 20,
-                          spreadRadius: 5,
+                          color: Colors.black.withOpacity(0.08),
+                          blurRadius: 15,
+                          offset: const Offset(0, 5),
                         ),
                       ],
                     ),
-                    child: Image.asset(
-                      'assets/gassy.png',
-                      errorBuilder: (context, error, stackTrace) {
-                        return Container(
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFF7B2F).withOpacity(0.3),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            Icons.propane_tank,
-                            color: Colors.white,
-                            size: 60,
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    "Almost there! 🎉",
-                    style: GoogleFonts.poppins(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF2D3436),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    "Please review your order details",
-                    style: GoogleFonts.poppins(
-                      fontSize: 16,
-                      color: const Color(0xFF636E72),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 32),
-
-            // Gas Cylinder Info Card
-            _buildSectionCard(
-              title: "Gas Cylinder Details",
-              icon: Icons.propane_tank_rounded,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildInfoRow("QR Code", _rawQrCode ?? "N/A"),
-                  const SizedBox(height: 12),
-                  _buildInfoRow("Size", _qrData?['size'] ?? _defaultGasInfo['size']),
-                  const SizedBox(height: 12),
-                  _buildInfoRow("Brand", _qrData?['brand'] ?? _defaultGasInfo['brand']),
-                  const SizedBox(height: 12),
-                  _buildInfoRow("Type", _qrData?['type'] ?? _defaultGasInfo['type']),
-                  if (_qrData?['price'] != null) ...[
-                    const SizedBox(height: 12),
-                    _buildInfoRow("Price", _qrData!['price']),
-                  ],
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 24),
-
-            // Delivery Location Card
-            _buildSectionCard(
-              title: "Delivery Location",
-              icon: Icons.location_on_rounded,
-              child: _isLoadingLocation
-                  ? const Row(
-                      children: [
-                        SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(20),
+                        onTap: _goBack,
+                        child: const Icon(
+                          Icons.arrow_back_ios_new,
+                          color: Color(0xFF2C3E50),
+                          size: 18,
                         ),
-                        SizedBox(width: 12),
-                        Text("Getting your location..."),
-                      ],
-                    )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(
-                              _location != null && 
-                              !_location!.contains('denied') && 
-                              !_location!.contains('disabled')
-                                  ? Icons.check_circle
-                                  : Icons.error,
-                              color: _location != null && 
-                                     !_location!.contains('denied') && 
-                                     !_location!.contains('disabled')
-                                  ? Colors.green
-                                  : Colors.red,
-                              size: 20,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                _location ?? "Unable to get location",
-                                style: const TextStyle(fontSize: 14),
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (_location != null && 
-                            (_location!.contains('denied') || _location!.contains('disabled')))
-                          Padding(
-                            padding: const EdgeInsets.only(top: 8),
-                            child: TextButton.icon(
-                              onPressed: _fetchLocation,
-                              icon: const Icon(Icons.refresh),
-                              label: const Text("Retry"),
-                            ),
-                          ),
-                      ],
-                    ),
-            ),
-
-            const SizedBox(height: 24),
-
-            // Additional Notes Card
-            _buildSectionCard(
-              title: "Additional Notes (Optional)",
-              icon: Icons.note_alt_rounded,
-              child: TextField(
-                controller: _notesController,
-                decoration: InputDecoration(
-                  hintText: "Any special delivery instructions...",
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(color: Colors.grey.shade300),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: const BorderSide(color: Color(0xFFFF7B2F), width: 2),
-                  ),
-                  contentPadding: const EdgeInsets.all(16),
-                ),
-                maxLines: 3,
-                maxLength: 200,
-              ),
-            ),
-
-            const SizedBox(height: 32),
-
-            // Confirm Button
-            SizedBox(
-              width: double.infinity,
-              height: 56,
-              child: ElevatedButton(
-                onPressed: _confirmOrder,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFFF7B2F),
-                  foregroundColor: Colors.white,
-                  elevation: 4,
-                  shadowColor: const Color(0xFFFF7B2F).withOpacity(0.4),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(Icons.check_circle_outline, size: 24),
-                    const SizedBox(width: 8),
-                    Text(
-                      "CONFIRM ORDER",
-                      style: GoogleFonts.poppins(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.5,
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                  const Expanded(
+                    child: Center(
+                      child: Text(
+                        'Confirm Order',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF2C3E50),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 40),
+                ],
               ),
             ),
 
-            const SizedBox(height: 16),
+            // Content - Scrollable to handle keyboard
+            Expanded(
+              child: _isLoading
+                  ? Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Container(
+                            width: 80,
+                            height: 80,
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(40),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withOpacity(0.1),
+                                  blurRadius: 20,
+                                  offset: const Offset(0, 10),
+                                ),
+                              ],
+                            ),
+                            child: const Center(
+                              child: CircularProgressIndicator(
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                  Color(0xFFFF7B2F),
+                                ),
+                                strokeWidth: 3,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 24),
+                          const Text(
+                            'Processing your order...',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF2C3E50),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  : _errorMessage != null
+                      ? Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(
+                                Icons.error_outline,
+                                size: 60,
+                                color: Colors.red,
+                              ),
+                              const SizedBox(height: 16),
+                              Text(
+                                _errorMessage!,
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  color: Colors.red,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      : SlideTransition(
+                          position: _slideAnimation,
+                          child: FadeTransition(
+                            opacity: _fadeAnimation,
+                            child: SingleChildScrollView(
+                              physics: const BouncingScrollPhysics(),
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 20),
+                                child: ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    minHeight: screenHeight -
+                                        140 -
+                                        keyboardHeight, // Account for appbar and padding
+                                  ),
+                                  child: IntrinsicHeight(
+                                    child: Column(
+                                      children: [
+                                        const SizedBox(height: 16),
+
+                                        // Product Card - Adaptive height
+                                        Container(
+                                          width: double.infinity,
+                                          decoration: BoxDecoration(
+                                            color: Colors.white,
+                                            borderRadius:
+                                                BorderRadius.circular(24),
+                                            boxShadow: [
+                                              BoxShadow(
+                                                color: Colors.black
+                                                    .withOpacity(0.08),
+                                                blurRadius: 30,
+                                                offset: const Offset(0, 15),
+                                              ),
+                                              BoxShadow(
+                                                color: const Color(0xFFFF7B2F)
+                                                    .withOpacity(0.1),
+                                                blurRadius: 40,
+                                                offset: const Offset(0, 20),
+                                              ),
+                                            ],
+                                          ),
+                                          child: Padding(
+                                            padding: EdgeInsets.all(
+                                                isKeyboardVisible ? 16 : 20),
+                                            child: Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                // Product Image - Adaptive size
+                                                Container(
+                                                  width: isKeyboardVisible
+                                                      ? 80
+                                                      : 120,
+                                                  height: isKeyboardVisible
+                                                      ? 80
+                                                      : 120,
+                                                  decoration: BoxDecoration(
+                                                    color:
+                                                        const Color(0xFFE8F4FD),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            16),
+                                                    border: Border.all(
+                                                      color: const Color(
+                                                              0xFFFF7B2F)
+                                                          .withOpacity(0.2),
+                                                      width: 2,
+                                                    ),
+                                                  ),
+                                                  child: ClipRRect(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            14),
+                                                    child: Image.asset(
+                                                      _getImagePath(),
+                                                      fit: BoxFit.contain,
+                                                      errorBuilder: (context,
+                                                          error, stackTrace) {
+                                                        return Container(
+                                                          decoration:
+                                                              BoxDecoration(
+                                                            color: const Color(
+                                                                    0xFFFF7B2F)
+                                                                .withOpacity(
+                                                                    0.1),
+                                                            borderRadius:
+                                                                BorderRadius
+                                                                    .circular(
+                                                                        14),
+                                                          ),
+                                                          child: Icon(
+                                                            Icons.propane_tank,
+                                                            size:
+                                                                isKeyboardVisible
+                                                                    ? 40
+                                                                    : 60,
+                                                            color: const Color(
+                                                                0xFFFF7B2F),
+                                                          ),
+                                                        );
+                                                      },
+                                                    ),
+                                                  ),
+                                                ),
+
+                                                SizedBox(
+                                                    height: isKeyboardVisible
+                                                        ? 8
+                                                        : 16),
+
+                                                // Product Details - Adaptive font sizes
+                                                Text(
+                                                  _productData?['weight'] ??
+                                                      '6kg',
+                                                  style: TextStyle(
+                                                    fontSize: isKeyboardVisible
+                                                        ? 24
+                                                        : 32,
+                                                    fontWeight: FontWeight.w900,
+                                                    color:
+                                                        const Color(0xFF2C3E50),
+                                                  ),
+                                                ),
+
+                                                Text(
+                                                  'KSh ${_productData?['price']?.toStringAsFixed(0) ?? '1500'}',
+                                                  style: TextStyle(
+                                                    fontSize: isKeyboardVisible
+                                                        ? 18
+                                                        : 24,
+                                                    fontWeight: FontWeight.w800,
+                                                    color:
+                                                        const Color(0xFF2C3E50),
+                                                  ),
+                                                ),
+
+                                                const SizedBox(height: 4),
+
+                                                Text(
+                                                  _productData?['brand'] ??
+                                                      'ProGas',
+                                                  style: TextStyle(
+                                                    fontSize: isKeyboardVisible
+                                                        ? 14
+                                                        : 18,
+                                                    fontWeight: FontWeight.w600,
+                                                    color:
+                                                        const Color(0xFF7F8C8D),
+                                                  ),
+                                                ),
+
+                                                SizedBox(
+                                                    height: isKeyboardVisible
+                                                        ? 6
+                                                        : 12),
+
+                                                // Free Delivery Badge - Smaller when keyboard is visible
+                                                Container(
+                                                  padding: EdgeInsets.symmetric(
+                                                    horizontal:
+                                                        isKeyboardVisible
+                                                            ? 12
+                                                            : 16,
+                                                    vertical: isKeyboardVisible
+                                                        ? 4
+                                                        : 6,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    gradient:
+                                                        const LinearGradient(
+                                                      colors: [
+                                                        Color(0xFF27AE60),
+                                                        Color(0xFF2ECC71)
+                                                      ],
+                                                      begin: Alignment.topLeft,
+                                                      end:
+                                                          Alignment.bottomRight,
+                                                    ),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            16),
+                                                    boxShadow: [
+                                                      BoxShadow(
+                                                        color: const Color(
+                                                                0xFF27AE60)
+                                                            .withOpacity(0.3),
+                                                        blurRadius: 12,
+                                                        offset:
+                                                            const Offset(0, 4),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                  child: Row(
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      Icon(
+                                                        Icons.local_shipping,
+                                                        color: Colors.white,
+                                                        size: isKeyboardVisible
+                                                            ? 14
+                                                            : 16,
+                                                      ),
+                                                      const SizedBox(width: 6),
+                                                      Text(
+                                                        'FREE DELIVERY',
+                                                        style: TextStyle(
+                                                          color: Colors.white,
+                                                          fontSize:
+                                                              isKeyboardVisible
+                                                                  ? 10
+                                                                  : 12,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                          letterSpacing: 0.5,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+
+                                        const SizedBox(height: 12),
+
+                                        // Location Card - Compact
+                                        Container(
+                                          width: double.infinity,
+                                          padding: EdgeInsets.all(
+                                              isKeyboardVisible ? 12 : 16),
+                                          decoration: BoxDecoration(
+                                            color: Colors.white,
+                                            borderRadius:
+                                                BorderRadius.circular(16),
+                                            boxShadow: [
+                                              BoxShadow(
+                                                color: Colors.black
+                                                    .withOpacity(0.05),
+                                                blurRadius: 15,
+                                                offset: const Offset(0, 8),
+                                              ),
+                                            ],
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              Container(
+                                                width:
+                                                    isKeyboardVisible ? 32 : 40,
+                                                height:
+                                                    isKeyboardVisible ? 32 : 40,
+                                                decoration: BoxDecoration(
+                                                  color: const Color(0xFFFF7B2F)
+                                                      .withOpacity(0.1),
+                                                  borderRadius:
+                                                      BorderRadius.circular(10),
+                                                ),
+                                                child: Icon(
+                                                  Icons.location_on,
+                                                  color:
+                                                      const Color(0xFFFF7B2F),
+                                                  size: isKeyboardVisible
+                                                      ? 16
+                                                      : 20,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 12),
+                                              Expanded(
+                                                child: Text(
+                                                  _productData?['location'] ??
+                                                      '123 Main St, Nairobi',
+                                                  style: TextStyle(
+                                                    fontSize: isKeyboardVisible
+                                                        ? 12
+                                                        : 14,
+                                                    fontWeight: FontWeight.w600,
+                                                    color:
+                                                        const Color(0xFF2C3E50),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+
+                                        const SizedBox(height: 12),
+
+                                        // Note Input - Compact
+                                        Container(
+                                          height: isKeyboardVisible ? 40 : 50,
+                                          decoration: BoxDecoration(
+                                            color: Colors.white,
+                                            borderRadius:
+                                                BorderRadius.circular(16),
+                                            boxShadow: [
+                                              BoxShadow(
+                                                color: Colors.black
+                                                    .withOpacity(0.05),
+                                                blurRadius: 15,
+                                                offset: const Offset(0, 8),
+                                              ),
+                                            ],
+                                          ),
+                                          child: TextField(
+                                            controller: _noteController,
+                                            maxLines: 1,
+                                            decoration: InputDecoration(
+                                              hintText: 'Add a note (optional)',
+                                              hintStyle: TextStyle(
+                                                color: const Color(0xFF7F8C8D)
+                                                    .withOpacity(0.7),
+                                                fontSize:
+                                                    isKeyboardVisible ? 12 : 14,
+                                              ),
+                                              border: OutlineInputBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(16),
+                                                borderSide: BorderSide.none,
+                                              ),
+                                              filled: true,
+                                              fillColor: Colors.transparent,
+                                              contentPadding:
+                                                  EdgeInsets.symmetric(
+                                                horizontal: 16,
+                                                vertical:
+                                                    isKeyboardVisible ? 8 : 12,
+                                              ),
+                                            ),
+                                            style: TextStyle(
+                                              fontSize:
+                                                  isKeyboardVisible ? 12 : 14,
+                                              color: const Color(0xFF2C3E50),
+                                            ),
+                                          ),
+                                        ),
+
+                                        const SizedBox(height: 16),
+
+                                        // Action Buttons - Compact
+                                        Column(
+                                          children: [
+                                            Container(
+                                              width: double.infinity,
+                                              height:
+                                                  isKeyboardVisible ? 44 : 52,
+                                              decoration: BoxDecoration(
+                                                gradient: const LinearGradient(
+                                                  colors: [
+                                                    Color(0xFFFF7B2F),
+                                                    Color(0xFFFFA726)
+                                                  ],
+                                                  begin: Alignment.topLeft,
+                                                  end: Alignment.bottomRight,
+                                                ),
+                                                borderRadius:
+                                                    BorderRadius.circular(24),
+                                                boxShadow: [
+                                                  BoxShadow(
+                                                    color:
+                                                        const Color(0xFFFF7B2F)
+                                                            .withOpacity(0.4),
+                                                    blurRadius: 20,
+                                                    offset: const Offset(0, 10),
+                                                  ),
+                                                ],
+                                              ),
+                                              child: ElevatedButton(
+                                                onPressed: _confirmOrder,
+                                                style: ElevatedButton.styleFrom(
+                                                  backgroundColor:
+                                                      Colors.transparent,
+                                                  shadowColor:
+                                                      Colors.transparent,
+                                                  shape: RoundedRectangleBorder(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            24),
+                                                  ),
+                                                ),
+                                                child: Text(
+                                                  'Confirm Order',
+                                                  style: TextStyle(
+                                                    color: Colors.white,
+                                                    fontSize: isKeyboardVisible
+                                                        ? 16
+                                                        : 18,
+                                                    fontWeight: FontWeight.w700,
+                                                    letterSpacing: 0.5,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(height: 12),
+                                            Container(
+                                              width: double.infinity,
+                                              height:
+                                                  isKeyboardVisible ? 44 : 52,
+                                              decoration: BoxDecoration(
+                                                color: Colors.white,
+                                                borderRadius:
+                                                    BorderRadius.circular(24),
+                                                border: Border.all(
+                                                  color:
+                                                      const Color(0xFFFF7B2F),
+                                                  width: 2,
+                                                ),
+                                                boxShadow: [
+                                                  BoxShadow(
+                                                    color: Colors.black
+                                                        .withOpacity(0.05),
+                                                    blurRadius: 15,
+                                                    offset: const Offset(0, 8),
+                                                  ),
+                                                ],
+                                              ),
+                                              child: ElevatedButton(
+                                                onPressed: _goBack,
+                                                style: ElevatedButton.styleFrom(
+                                                  backgroundColor:
+                                                      Colors.transparent,
+                                                  shadowColor:
+                                                      Colors.transparent,
+                                                  shape: RoundedRectangleBorder(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            24),
+                                                  ),
+                                                ),
+                                                child: Text(
+                                                  'Cancel',
+                                                  style: TextStyle(
+                                                    color:
+                                                        const Color(0xFFFF7B2F),
+                                                    fontSize: isKeyboardVisible
+                                                        ? 16
+                                                        : 18,
+                                                    fontWeight: FontWeight.w700,
+                                                    letterSpacing: 0.5,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+
+                                        const SizedBox(height: 20),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+            ),
           ],
         ),
       ),
-    );
-  }
-
-  Widget _buildSectionCard({
-    required String title,
-    required IconData icon,
-    required Widget child,
-  }) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 10,
-            spreadRadius: 0,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFF7B2F).withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(
-                  icon,
-                  color: const Color(0xFFFF7B2F),
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Text(
-                title,
-                style: GoogleFonts.poppins(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFF2D3436),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          child,
-        ],
-      ),
-    );
-  }
-
-  Widget _buildInfoRow(String label, String value) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 80,
-          child: Text(
-            "$label:",
-            style: GoogleFonts.poppins(
-              fontWeight: FontWeight.w500,
-              color: const Color(0xFF636E72),
-              fontSize: 14,
-            ),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(
-            value,
-            style: GoogleFonts.poppins(
-              fontWeight: FontWeight.w600,
-              color: const Color(0xFF2D3436),
-              fontSize: 14,
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

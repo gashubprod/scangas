@@ -4,6 +4,9 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:vibration/vibration.dart';
 import 'dart:async';
 
+// Import ConfirmOrderScreen from its own file
+import 'confirm_order_screen.dart';
+
 class ScanScreen extends StatefulWidget {
   const ScanScreen({super.key});
 
@@ -12,21 +15,22 @@ class ScanScreen extends StatefulWidget {
 }
 
 class _ScanScreenState extends State<ScanScreen> {
-  MobileScannerController cameraController = MobileScannerController();
+  MobileScannerController cameraController = MobileScannerController(
+    formats: [BarcodeFormat.qrCode],
+  );
   bool _isScanning = true;
   bool _isProcessing = false;
   bool _isTorchOn = false;
   Timer? _scanFailTimer;
   Timer? _processingTimer;
-  String _gassyMessage = '👋 Hi, I am Gassy!\nShow me the QR I\'ll handle the Gas 😎';
+  String _gassyMessage =
+      '👋 Hi, I am Gassy!\nShow me the QR I\'ll handle the Gas 😎';
   bool _showMessage = true;
   bool _showWelcomeMessage = true;
 
   @override
   void initState() {
     super.initState();
-    
-    // Show welcome message initially, then start scanning timer
     Timer(const Duration(seconds: 4), () {
       if (mounted) {
         setState(() {
@@ -63,7 +67,8 @@ class _ScanScreenState extends State<ScanScreen> {
     Timer(const Duration(seconds: 3), () {
       if (mounted) {
         setState(() {
-          _gassyMessage = '👋 Hi, I am Gassy!\nShow me the QR I\'ll handle the Gas 😎';
+          _gassyMessage =
+              '👋 Hi, I am Gassy!\nShow me the QR I\'ll handle the Gas 😎';
           _showMessage = true;
         });
         _startScanFailTimer();
@@ -75,22 +80,60 @@ class _ScanScreenState extends State<ScanScreen> {
     if (_isProcessing || !_isScanning) return;
 
     final List<Barcode> barcodes = capture.barcodes;
-    if (barcodes.isEmpty) return;
+    debugPrint('=== QR CODE DETECTION DEBUG ===');
+    debugPrint('Barcodes count: ${barcodes.length}');
 
-    final String qrCode = barcodes.first.rawValue ?? '';
-    if (qrCode.isEmpty) return;
+    if (barcodes.isEmpty) {
+      debugPrint('No barcodes found in capture');
+      return;
+    }
 
-    // Prevent multiple processing
+    final List<Barcode> qrCodes = barcodes
+        .where((barcode) => barcode.format == BarcodeFormat.qrCode)
+        .toList();
+
+    debugPrint('QR codes count after filtering: ${qrCodes.length}');
+
+    if (qrCodes.isEmpty) {
+      debugPrint('No QR codes found, ignoring other barcode formats');
+      return;
+    }
+
+    final Barcode firstQRCode = qrCodes.first;
+    debugPrint('QR Code type: ${firstQRCode.type}');
+    debugPrint('QR Code format: ${firstQRCode.format}');
+    debugPrint('Raw value: "${firstQRCode.rawValue}"');
+    debugPrint('Display value: "${firstQRCode.displayValue}"');
+
+    String? qrCode = firstQRCode.rawValue ??
+        firstQRCode.displayValue ??
+        firstQRCode.url?.url;
+
+    debugPrint('Final QR code value: "$qrCode"');
+    debugPrint('QR code is null: ${qrCode == null}');
+    debugPrint('QR code is empty: ${qrCode?.isEmpty ?? true}');
+
+    if (qrCode == null || qrCode.isEmpty) {
+      debugPrint('QR code is null or empty, ignoring...');
+      return;
+    }
+
+    qrCode = qrCode.trim();
+    if (qrCode.isEmpty) {
+      debugPrint('QR code is only whitespace, ignoring...');
+      return;
+    }
+
+    debugPrint('Processing valid QR code: "$qrCode"');
+
     setState(() {
       _isProcessing = true;
       _isScanning = false;
       _showMessage = false;
     });
 
-    // Cancel the fail timer
     _scanFailTimer?.cancel();
 
-    // Add a safety timer to reset processing state if navigation fails
     _processingTimer = Timer(const Duration(seconds: 5), () {
       if (mounted && _isProcessing) {
         debugPrint('Processing timeout - resetting scan state');
@@ -99,30 +142,47 @@ class _ScanScreenState extends State<ScanScreen> {
       }
     });
 
-    // Vibrate the device
     _vibrate();
 
-    // Navigate to confirm order screen after a short delay
     Timer(const Duration(milliseconds: 800), () {
       if (mounted) {
-        _navigateToConfirmOrder(qrCode);
+        _navigateToConfirmOrder(qrCode!);
       }
     });
   }
 
   void _navigateToConfirmOrder(String qrCode) {
     try {
-      debugPrint('Navigating to confirm order with QR: $qrCode');
-      
-      // Cancel the processing timer since we're navigating
+      debugPrint('=== NAVIGATION DEBUG ===');
+      debugPrint('Navigating to confirm order with QR: "$qrCode"');
+      debugPrint('QR code length: ${qrCode.length}');
+      debugPrint('QR code is empty: ${qrCode.isEmpty}');
+
+      if (qrCode.isEmpty) {
+        debugPrint('QR code is empty, cannot navigate');
+        if (mounted) {
+          _resetScanning();
+          _showErrorMessage('Invalid QR code. Please try again.');
+        }
+        return;
+      }
+
       _processingTimer?.cancel();
-      
-      // Try navigation with error handling
-      Navigator.pushReplacementNamed(
+
+      debugPrint('About to navigate with QR code: "$qrCode"');
+
+      // Use the imported ConfirmOrderScreen
+      Navigator.push(
         context,
-        '/confirm_order',
-        arguments: {'qrCode': qrCode},
-      ).catchError((error) {
+        MaterialPageRoute(
+          builder: (context) => ConfirmOrderScreen(qrCode: qrCode),
+        ),
+      ).then((result) {
+        debugPrint('Navigation completed successfully');
+        if (mounted) {
+          _resetScanning();
+        }
+      }).catchError((error) {
         debugPrint('Navigation error: $error');
         if (mounted) {
           _resetScanning();
@@ -130,9 +190,51 @@ class _ScanScreenState extends State<ScanScreen> {
         }
         return null;
       });
-      
     } catch (e) {
       debugPrint('Navigation exception: $e');
+      if (mounted) {
+        _resetScanning();
+        _showErrorMessage('Failed to proceed. Please try again.');
+      }
+    }
+  }
+
+  void _navigateToConfirmOrderAlternative(String qrCode) {
+    try {
+      debugPrint('=== ALTERNATIVE NAVIGATION DEBUG ===');
+      debugPrint('Navigating to confirm order with QR: "$qrCode"');
+      debugPrint('QR code length: ${qrCode.length}');
+
+      if (qrCode.isEmpty) {
+        debugPrint('QR code is empty, cannot navigate');
+        if (mounted) {
+          _resetScanning();
+          _showErrorMessage('Invalid QR code. Please try again.');
+        }
+        return;
+      }
+
+      _processingTimer?.cancel();
+
+      Navigator.pushNamed(
+        context,
+        '/confirm_order',
+        arguments: qrCode,
+      ).then((result) {
+        debugPrint('Named route navigation completed successfully');
+        if (mounted) {
+          _resetScanning();
+        }
+      }).catchError((error) {
+        debugPrint('Named route navigation error: $error');
+        if (mounted) {
+          _resetScanning();
+          _showErrorMessage('Failed to proceed. Please try again.');
+        }
+        return null;
+      });
+    } catch (e) {
+      debugPrint('Named route navigation exception: $e');
       if (mounted) {
         _resetScanning();
         _showErrorMessage('Failed to proceed. Please try again.');
@@ -149,7 +251,8 @@ class _ScanScreenState extends State<ScanScreen> {
     Timer(const Duration(seconds: 3), () {
       if (mounted) {
         setState(() {
-          _gassyMessage = '👋 Hi, I am Gassy!\nShow me the QR I\'ll handle the Gas 😎';
+          _gassyMessage =
+              '👋 Hi, I am Gassy!\nShow me the QR I\'ll handle the Gas 😎';
           _showMessage = true;
         });
         _startScanFailTimer();
@@ -176,7 +279,8 @@ class _ScanScreenState extends State<ScanScreen> {
     setState(() {
       _isScanning = true;
       _isProcessing = false;
-      _gassyMessage = '👋 Hi, I am Gassy!\nShow me the QR I\'ll handle the Gas 😎';
+      _gassyMessage =
+          '👋 Hi, I am Gassy!\nShow me the QR I\'ll handle the Gas 😎';
       _showMessage = true;
       _showWelcomeMessage = false;
     });
@@ -217,34 +321,33 @@ class _ScanScreenState extends State<ScanScreen> {
             final availableHeight = constraints.maxHeight;
             final availableWidth = constraints.maxWidth;
             final isSmallScreen = availableHeight < 700;
-            
-            // Fixed dimensions to prevent overflow
+
             final topNavHeight = 60.0;
             final bottomButtonHeight = isSmallScreen ? 48.0 : 56.0;
             final bottomSpacing = isSmallScreen ? 16.0 : 24.0;
             final horizontalPadding = (availableWidth * 0.06).clamp(16.0, 32.0);
-            
-            // Calculate the remaining space after nav and buttons with extra padding for safety
-            final safeBottomPadding = bottomSpacing + 10.0; // Extra padding to prevent overflow
-            final remainingHeight = availableHeight - topNavHeight - bottomButtonHeight - safeBottomPadding;
-            
-            // Scanner takes exactly half of the remaining height
+
+            final safeBottomPadding = bottomSpacing + 10.0;
+            final remainingHeight = availableHeight -
+                topNavHeight -
+                bottomButtonHeight -
+                safeBottomPadding;
+
             final scannerSectionHeight = remainingHeight * 0.5;
             final mascotSectionHeight = remainingHeight * 0.5;
-            
-            // Increased mascot size and responsive scanner sizing
-            final gassySize = (mascotSectionHeight * 0.55).clamp(100.0, 160.0); // Increased from 0.4 to 0.55
-            final scannerSize = (scannerSectionHeight * 0.65).clamp(180.0, 280.0); // Slightly reduced to fit better
+
+            final gassySize = (mascotSectionHeight * 0.55).clamp(100.0, 160.0);
+            final scannerSize =
+                (scannerSectionHeight * 0.65).clamp(180.0, 280.0);
 
             return Column(
               children: [
-                // Top navigation bar - Fixed height
+                // Top navigation bar
                 Container(
                   height: topNavHeight,
                   padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
                   child: Row(
                     children: [
-                      // Back button
                       Container(
                         width: 40,
                         height: 40,
@@ -277,14 +380,13 @@ class _ScanScreenState extends State<ScanScreen> {
                   ),
                 ),
 
-                // Mascot section - Half of remaining height
+                // Mascot section
                 Container(
                   height: mascotSectionHeight,
                   padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      // Gassy mascot
                       Container(
                         width: gassySize,
                         height: gassySize,
@@ -320,39 +422,34 @@ class _ScanScreenState extends State<ScanScreen> {
                           },
                         ),
                       ),
-
                       SizedBox(height: isSmallScreen ? 12.0 : 16.0),
-
-                      // Message area
                       Flexible(
                         child: Center(
-                          child: _showMessage ? Text(
-                            _gassyMessage,
-                            style: TextStyle(
-                              color: const Color(0xFF2C3E50),
-                              fontSize: isSmallScreen ? 14 : 16,
-                              fontWeight: FontWeight.w600,
-                              height: 1.4,
-                            ),
-                            textAlign: TextAlign.center,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ) : const SizedBox.shrink(),
+                          child: _showMessage
+                              ? Text(
+                                  _gassyMessage,
+                                  style: TextStyle(
+                                    color: const Color(0xFF2C3E50),
+                                    fontSize: isSmallScreen ? 14 : 16,
+                                    fontWeight: FontWeight.w600,
+                                    height: 1.4,
+                                  ),
+                                  textAlign: TextAlign.center,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                )
+                              : const SizedBox.shrink(),
                         ),
                       ),
                     ],
                   ),
                 ),
 
-                // Camera section - Half of remaining height with safe margins
+                // Camera section
                 Container(
-                  height: scannerSectionHeight - 8.0, // Reduced height to prevent overflow
+                  height: scannerSectionHeight - 8.0,
                   margin: EdgeInsets.fromLTRB(
-                    horizontalPadding, 
-                    0, 
-                    horizontalPadding, 
-                    8.0 // Reduced margin
-                  ),
+                      horizontalPadding, 0, horizontalPadding, 8.0),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(24),
                     border: Border.all(
@@ -377,20 +474,15 @@ class _ScanScreenState extends State<ScanScreen> {
                     borderRadius: BorderRadius.circular(20),
                     child: Stack(
                       children: [
-                        // Camera view
                         SizedBox.expand(
                           child: MobileScanner(
                             controller: cameraController,
                             onDetect: _onQRCodeDetected,
                           ),
                         ),
-
-                        // Scanning overlay
                         Center(
                           child: ScanOverlay(size: scannerSize),
                         ),
-
-                        // Torch button with better styling
                         Positioned(
                           top: 16,
                           right: 16,
@@ -411,9 +503,11 @@ class _ScanScreenState extends State<ScanScreen> {
                                 borderRadius: BorderRadius.circular(24),
                                 onTap: _toggleTorch,
                                 child: Icon(
-                                  _isTorchOn ? Icons.flashlight_on : Icons.flashlight_off,
-                                  color: _isTorchOn 
-                                      ? const Color(0xFFFF7B2F) 
+                                  _isTorchOn
+                                      ? Icons.flashlight_on
+                                      : Icons.flashlight_off,
+                                  color: _isTorchOn
+                                      ? const Color(0xFFFF7B2F)
                                       : Colors.white,
                                   size: 24,
                                 ),
@@ -421,8 +515,6 @@ class _ScanScreenState extends State<ScanScreen> {
                             ),
                           ),
                         ),
-
-                        // Processing indicator
                         if (_isProcessing)
                           Container(
                             color: Colors.black.withOpacity(0.7),
@@ -439,7 +531,8 @@ class _ScanScreenState extends State<ScanScreen> {
                                     ),
                                     child: const Center(
                                       child: CircularProgressIndicator(
-                                        valueColor: AlwaysStoppedAnimation<Color>(
+                                        valueColor:
+                                            AlwaysStoppedAnimation<Color>(
                                           Color(0xFFFF7B2F),
                                         ),
                                         strokeWidth: 4,
@@ -465,24 +558,19 @@ class _ScanScreenState extends State<ScanScreen> {
                   ),
                 ),
 
-                // Bottom navigation buttons with safe spacing
+                // Bottom navigation buttons
                 Container(
                   height: bottomButtonHeight,
-                  margin: EdgeInsets.fromLTRB(
-                    horizontalPadding, 
-                    4.0, // Reduced top margin
-                    horizontalPadding, 
-                    safeBottomPadding - 10.0 // Use calculated safe padding
-                  ),
+                  margin: EdgeInsets.fromLTRB(horizontalPadding, 4.0,
+                      horizontalPadding, safeBottomPadding - 10.0),
                   child: Row(
                     children: [
-                      // Fresh Order button
                       Expanded(
                         child: Container(
                           height: bottomButtonHeight,
                           decoration: BoxDecoration(
                             gradient: const LinearGradient(
-                              colors: [Color(0xFF4A90E2), Color(0xFF357ABD)],
+                              colors: [Color(0xFFFF7B2F), Color(0xFFFFA726)],
                               begin: Alignment.topLeft,
                               end: Alignment.bottomRight,
                             ),
@@ -516,17 +604,14 @@ class _ScanScreenState extends State<ScanScreen> {
                           ),
                         ),
                       ),
-
                       const SizedBox(width: 20),
-
-                      // Order History button
                       Expanded(
                         child: Container(
                           height: bottomButtonHeight,
                           decoration: BoxDecoration(
                             gradient: const LinearGradient(
-                              colors: [Color(0xFF4A90E2), Color(0xFF357ABD)],
-                                begin: Alignment.topLeft,
+                              colors: [Color(0xFFFF7B2F), Color(0xFFFFA726)],
+                              begin: Alignment.topLeft,
                               end: Alignment.bottomRight,
                             ),
                             borderRadius: BorderRadius.circular(18),
@@ -548,8 +633,8 @@ class _ScanScreenState extends State<ScanScreen> {
                               ),
                             ),
                             child: Text(
-                                'Order History',
-                                textAlign: TextAlign.center,
+                              'Order History',
+                              textAlign: TextAlign.center,
                               style: TextStyle(
                                 color: Colors.white,
                                 fontSize: isSmallScreen ? 15 : 17,
@@ -574,7 +659,7 @@ class _ScanScreenState extends State<ScanScreen> {
 
 class ScanOverlay extends StatelessWidget {
   final double size;
-  
+
   const ScanOverlay({super.key, required this.size});
 
   @override
@@ -628,7 +713,6 @@ class ScanOverlay extends StatelessWidget {
               ),
             );
           }),
-
           // Animated scanning line
           _ScanningLine(size: size),
         ],
@@ -639,7 +723,7 @@ class ScanOverlay extends StatelessWidget {
 
 class _ScanningLine extends StatefulWidget {
   final double size;
-  
+
   const _ScanningLine({required this.size});
 
   @override
