@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:geocoding/geocoding.dart';
 import 'dart:async';
 import 'dart:convert';
+import 'driver_tracking_screen.dart';
 
 class ConfirmOrderScreen extends StatefulWidget {
   final String? qrCode;
@@ -136,17 +139,450 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
       });
     }
 
-    // Always use device location instead of QR location
-    _setDeviceLocation();
+    // Get actual device location using GPS
+    _getCurrentLocation();
   }
 
-  void _setDeviceLocation() {
-    // Use device's current location - you can integrate with geolocator package
-    // For now, using Nairobi as the base location
-    if (_productData != null) {
+  Future<void> _getCurrentLocation() async {
+    try {
+      // Check if location services are enabled
+      bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        // Show only one dialog to prompt user to enable location services
+        await showDialog(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Enable Location'),
+            content:
+                const Text('Please turn on location services to continue.'),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Navigator.of(context).pop();
+                  Geolocator.openLocationSettings();
+                },
+                child: const Text('Open Settings'),
+              ),
+            ],
+          ),
+        );
+        setState(() {
+          _productData?['location'] = 'Location services disabled';
+        });
+        return;
+      }
+
+      // Check permission
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+        if (permission == LocationPermission.denied) {
+          setState(() {
+            _productData?['location'] = 'Location permission denied';
+          });
+          return;
+        }
+      }
+
+      // If permanently denied, prompt to open app settings
+      if (permission == LocationPermission.deniedForever) {
+        await showDialog(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Permission Required'),
+            content: const Text(
+                'Please enable location permission in app settings.'),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Navigator.of(context).pop();
+                  Geolocator.openAppSettings();
+                },
+                child: const Text('Open Settings'),
+              ),
+            ],
+          ),
+        );
+        setState(() {
+          _productData?['location'] = 'Location permission permanently denied';
+        });
+        return;
+      }
+
+      // Get location automatically
       setState(() {
-        _productData!['location'] = 'Nairobi, Kenya'; // Device location
+        _productData?['location'] = 'Getting your location...';
       });
+      Position position = await Geolocator.getCurrentPosition(
+        desiredAccuracy: LocationAccuracy.high,
+        timeLimit: const Duration(seconds: 10),
+      );
+      await _convertCoordinatesToAddress(position);
+    } catch (e) {
+      setState(() {
+        _productData?['location'] = 'Unable to get location';
+      });
+    }
+  }
+
+  // Show explanation dialog before requesting permission
+  Future<bool> _showLocationPermissionExplanation() async {
+    return await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (context) => AlertDialog(
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFF7B2F).withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const Icon(
+                    Icons.location_on,
+                    color: Color(0xFFFF7B2F),
+                    size: 24,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                const Text(
+                  'Location Access',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF2C3E50),
+                  ),
+                ),
+              ],
+            ),
+            content: const Text(
+              'We need access to your location to:\n\n'
+              '• Show accurate delivery address\n'
+              '• Calculate delivery time\n'
+              '• Ensure smooth order processing\n\n'
+              'Your location data is only used for delivery purposes and is not stored permanently.',
+              style: TextStyle(
+                fontSize: 14,
+                color: Color(0xFF7F8C8D),
+                height: 1.5,
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text(
+                  'Not Now',
+                  style: TextStyle(
+                    color: Color(0xFF7F8C8D),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Container(
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFFFF7B2F), Color(0xFFFFA726)],
+                  ),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: TextButton(
+                  onPressed: () => Navigator.of(context).pop(true),
+                  child: const Text(
+                    'Allow Access',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+  }
+
+  // Show dialog when location services are disabled
+  void _showLocationServiceDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(Icons.location_off, color: Colors.orange, size: 28),
+            SizedBox(width: 12),
+            Text(
+              'Location Services Off',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF2C3E50),
+              ),
+            ),
+          ],
+        ),
+        content: const Text(
+          'Please enable location services in your device settings to get accurate delivery information.',
+          style: TextStyle(
+            fontSize: 14,
+            color: Color(0xFF7F8C8D),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          Container(
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFFFF7B2F), Color(0xFFFFA726)],
+              ),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: TextButton(
+              onPressed: () {
+                Navigator.of(context).pop();
+                Geolocator.openLocationSettings();
+              },
+              child: const Text(
+                'Open Settings',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Show dialog when permission is denied
+  void _showLocationDeniedDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(Icons.location_disabled, color: Colors.red, size: 28),
+            SizedBox(width: 12),
+            Text(
+              'Location Access Denied',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF2C3E50),
+              ),
+            ),
+          ],
+        ),
+        content: const Text(
+          'Without location access, we cannot provide accurate delivery information. You can manually enter your address or enable location access later.',
+          style: TextStyle(
+            fontSize: 14,
+            color: Color(0xFF7F8C8D),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('OK'),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.of(context).pop();
+              _getCurrentLocation(); // Retry
+            },
+            child: const Text(
+              'Try Again',
+              style: TextStyle(
+                color: Color(0xFFFF7B2F),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Show dialog when permission is permanently denied
+  void _showLocationPermanentlyDeniedDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(Icons.settings, color: Color(0xFFFF7B2F), size: 28),
+            SizedBox(width: 12),
+            Text(
+              'Permission Required',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF2C3E50),
+              ),
+            ),
+          ],
+        ),
+        content: const Text(
+          'Location permission has been permanently denied. Please enable it manually in your device settings:\n\n'
+          '1. Go to App Settings\n'
+          '2. Select Permissions\n'
+          '3. Enable Location access',
+          style: TextStyle(
+            fontSize: 14,
+            color: Color(0xFF7F8C8D),
+            height: 1.4,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          Container(
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFFFF7B2F), Color(0xFFFFA726)],
+              ),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: TextButton(
+              onPressed: () {
+                Navigator.of(context).pop();
+                Geolocator.openAppSettings();
+              },
+              child: const Text(
+                'Open Settings',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Show error dialog with retry option
+  void _showLocationErrorDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(Icons.error_outline, color: Colors.red, size: 28),
+            SizedBox(width: 12),
+            Text(
+              'Location Error',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF2C3E50),
+              ),
+            ),
+          ],
+        ),
+        content: const Text(
+          'Unable to get your current location. Please check your internet connection and try again.',
+          style: TextStyle(
+            fontSize: 14,
+            color: Color(0xFF7F8C8D),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          Container(
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFFFF7B2F), Color(0xFFFFA726)],
+              ),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: TextButton(
+              onPressed: () {
+                Navigator.of(context).pop();
+                _getCurrentLocation(); // Retry
+              },
+              child: const Text(
+                'Retry',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Helper method to convert coordinates to address
+  Future<void> _convertCoordinatesToAddress(Position position) async {
+    try {
+      List<Placemark> placemarks = await placemarkFromCoordinates(
+        position.latitude,
+        position.longitude,
+      );
+
+      if (placemarks.isNotEmpty) {
+        Placemark place = placemarks[0];
+        String address = '';
+
+        // Build address string
+        if (place.street != null && place.street!.isNotEmpty) {
+          address += '${place.street}, ';
+        }
+        if (place.subLocality != null && place.subLocality!.isNotEmpty) {
+          address += '${place.subLocality}, ';
+        }
+        if (place.locality != null && place.locality!.isNotEmpty) {
+          address += '${place.locality}, ';
+        }
+        if (place.country != null && place.country!.isNotEmpty) {
+          address += place.country!;
+        }
+
+        // Clean up the address string
+        address = address.replaceAll(RegExp(r', $'), '');
+
+        if (mounted && _productData != null) {
+          setState(() {
+            _productData!['location'] =
+                address.isNotEmpty ? address : 'Current Location';
+          });
+        }
+      } else {
+        if (mounted && _productData != null) {
+          setState(() {
+            _productData!['location'] = 'Current Location';
+          });
+        }
+      }
+    } catch (e) {
+      debugPrint('Error converting coordinates to address: $e');
+      if (mounted && _productData != null) {
+        setState(() {
+          _productData!['location'] = 'Current Location';
+        });
+      }
     }
   }
 
@@ -162,105 +598,12 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
   void _confirmOrder() {
     HapticFeedback.mediumImpact();
     debugPrint('Confirming order with QR: ${widget.qrCode}');
-
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        elevation: 0,
-        backgroundColor: Colors.transparent,
-        child: Container(
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(24),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.15),
-                blurRadius: 40,
-                offset: const Offset(0, 20),
-              ),
-            ],
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 80,
-                height: 80,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFF7B2F).withOpacity(0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.check_circle,
-                  size: 50,
-                  color: Color(0xFFFF7B2F),
-                ),
-              ),
-              const SizedBox(height: 20),
-              const Text(
-                'Order Confirmed!',
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF2C3E50),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Your ${_productData?['brand'] ?? 'Gas'} ${_productData?['weight'] ?? ''} order has been confirmed!',
-                style: const TextStyle(
-                  fontSize: 16,
-                  color: Color(0xFF7F8C8D),
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 24),
-              Container(
-                width: double.infinity,
-                height: 56,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFFFF7B2F), Color(0xFFFFA726)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(28),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFFFF7B2F).withOpacity(0.4),
-                      blurRadius: 20,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
-                ),
-                child: ElevatedButton(
-                  onPressed: () {
-                    Navigator.of(context).pop();
-                    Navigator.of(context).pop();
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.transparent,
-                    shadowColor: Colors.transparent,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(28),
-                    ),
-                  ),
-                  child: const Text(
-                    'OK',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.5,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
+    // Directly navigate to DriverTrackingScreen, no popup
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (context) => DriverTrackingScreen(
+          orderData: _productData, // Pass order data if needed
         ),
       ),
     );
@@ -676,7 +1019,7 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
                                               Expanded(
                                                 child: Text(
                                                   _productData?['location'] ??
-                                                      '123 Main St, Nairobi',
+                                                      'Getting location...',
                                                   style: TextStyle(
                                                     fontSize: isKeyboardVisible
                                                         ? 12
@@ -851,7 +1194,9 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
                                           ],
                                         ),
 
-                                        const SizedBox(height: 20),
+                                        // Add some bottom padding to ensure content is not cut off
+                                        SizedBox(
+                                            height: isKeyboardVisible ? 8 : 16),
                                       ],
                                     ),
                                   ),

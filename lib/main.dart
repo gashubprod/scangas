@@ -34,7 +34,15 @@ class ScanGasApp extends StatelessWidget {
         '/confirm_order': (context) => const confirm_order.ConfirmOrderScreen(),
         '/track': (context) => const DriverTrackingScreen(),
         '/payment': (context) => const PaymentScreen(),
-        '/receipt': (context) => const ReceiptScreen(),
+        '/receipt': (context) => ReceiptScreen(
+              gasType: '', // TODO: Provide actual gas type
+              gasWeight: '0.0', // TODO: Provide actual gas weight as String
+              gasImage: '', // TODO: Provide actual gas image URL/path
+              price: 0.0, // TODO: Provide actual price
+              deliveryFee: 0.0, // TODO: Provide actual delivery fee
+              total: 0.0, // TODO: Provide actual total
+              orderDate: DateTime.now(), // TODO: Provide actual order date
+            ),
         '/order-history': (context) => const OrderHistoryScreen(),
         
       },

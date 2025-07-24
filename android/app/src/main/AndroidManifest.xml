@@ -2,6 +2,7 @@
 <uses-permission android:name="android.permission.CAMERA"/>
 <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
 <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+<uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
 
 
     <application
@@ -44,6 +45,9 @@
            android:name="android.support.FILE_PROVIDER_PATHS"
            android:resource="@xml/provider_paths"/>
        </provider>
+       <meta-data
+        android:name="com.google.android.geo.API_KEY"
+        android:value="AIzaSyBU960Y4KP4Z_pB3B2w01kmA0Cx8NcFYss"/>
 
     </application>
     <!-- Required to query activities that can process text, see:
