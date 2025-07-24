@@ -1,83 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:url_launcher/url_launcher.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:geocoding/geocoding.dart';
 import 'dart:async';
 import 'dart:math';
-
-// Models
-class DriverInfo {
-  final String name;
-  final String phone;
-  final double latitude;
-  final double longitude;
-
-  const DriverInfo({
-    required this.name,
-    required this.phone,
-    required this.latitude,
-    required this.longitude,
-  });
-}
-
-class LocationData {
-  final Position? position;
-  final String? address;
-  final bool isLoading;
-  final String? error;
-
-  const LocationData({
-    this.position,
-    this.address,
-    this.isLoading = false,
-    this.error,
-  });
-
-  LocationData copyWith({
-    Position? position,
-    String? address,
-    bool? isLoading,
-    String? error,
-  }) {
-    return LocationData(
-      position: position ?? this.position,
-      address: address ?? this.address,
-      isLoading: isLoading ?? this.isLoading,
-      error: error ?? this.error,
-    );
-  }
-}
-
-// Constants
-class AppConstants {
-  static const Duration animationDuration = Duration(seconds: 2);
-  static const Duration fadeAnimationDuration = Duration(milliseconds: 800);
-  static const Duration countdownInterval = Duration(minutes: 1);
-  static const Duration locationTimeout = Duration(seconds: 10);
-
-  static const double mapPadding = 0.01;
-  static const double mapBounds = 100.0;
-  static const Size iconSize = Size(64, 64);
-
-  // Colors
-  static const Color primaryColor = Color(0xFF2C3E50);
-  static const Color accentColor = Color(0xFFFF7B2F);
-  static const Color backgroundColor = Color(0xFFE8F4FD);
-  static const Color secondaryTextColor = Color(0xFF7F8C8D);
-  static const Color blueColor = Color(0xFF2196F3);
-
-  // Mock data (replace with API calls when backend is ready)
-  static const DriverInfo mockDriver = DriverInfo(
-    name: "James",
-    phone: "+254700000000",
-    latitude: -1.2674,
-    longitude: 36.8103,
-  );
-
-  static const int initialArrivalMinutes = 4;
-}
 
 class DriverTrackingScreen extends StatefulWidget {
   final Map<String, dynamic>? orderData;
@@ -93,347 +19,261 @@ class DriverTrackingScreen extends StatefulWidget {
 
 class _DriverTrackingScreenState extends State<DriverTrackingScreen>
     with TickerProviderStateMixin {
-  // Animation Controllers
-  late AnimationController _bikeAnimationController;
-  late AnimationController _fadeController;
-  late Animation<double> _bikeAnimation;
-  late Animation<double> _fadeAnimation;
-
-  // Map Related
-  GoogleMapController? _mapController;
-  Set<Marker> _markers = {};
-  BitmapDescriptor? _driverIcon;
-
-  // Location Data
-  LocationData _customerLocation = const LocationData(isLoading: true);
-  LocationData _driverLocation = const LocationData();
-
-  // Driver Info
-  final DriverInfo _driver = AppConstants.mockDriver;
-
-  // Timer and State
-  int _arrivalMinutes = AppConstants.initialArrivalMinutes;
-  Timer? _countdownTimer;
   bool _showMap = false;
+  late AnimationController _slideController;
+  late AnimationController _fadeController;
+  late AnimationController _mapTransitionController;
+  late Animation<Offset> _slideAnimation;
+  late Animation<double> _fadeAnimation;
+  late Animation<double> _mapOpacityAnimation;
+
+  Timer? _transitionTimer;
+  Timer? _deliveryTimer;
+  int _deliveryMinutes = 4;
+
+  String _driverName = "James";
+  double _driverDistance = 1.0;
+  String _customerAddress = "Getting location...";
+  String _driverAddress = "19 Mogotio Rd, Nairobi";
+
+  // Driver position (about 1km from customer)
+  double _driverLatitude = -1.2921;
+  double _driverLongitude = 36.8219;
+
+  // Customer position (default Nairobi coordinates)
+  double _customerLatitude = -1.2841;
+  double _customerLongitude = 36.8155;
 
   @override
   void initState() {
     super.initState();
-    _initializeScreen();
-  }
-
-  @override
-  void dispose() {
-    _disposeResources();
-    super.dispose();
-  }
-
-  // Initialization Methods
-  void _initializeScreen() {
     _setupAnimations();
-    _loadDriverIcon();
-    _getCurrentLocation();
-    _startCountdown();
-    _getDriverAddress();
+    _initializeTracking();
   }
 
   void _setupAnimations() {
-    _bikeAnimationController = AnimationController(
-      duration: AppConstants.animationDuration,
+    _slideController = AnimationController(
+      duration: const Duration(milliseconds: 800),
       vsync: this,
     );
-
     _fadeController = AnimationController(
-      duration: AppConstants.fadeAnimationDuration,
+      duration: const Duration(milliseconds: 600),
+      vsync: this,
+    );
+    _mapTransitionController = AnimationController(
+      duration: const Duration(milliseconds: 1000),
       vsync: this,
     );
 
-    _bikeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(
-          parent: _bikeAnimationController, curve: Curves.easeInOut),
-    );
+    _slideAnimation = Tween<Offset>(
+      begin: const Offset(0, 0.3),
+      end: Offset.zero,
+    ).animate(CurvedAnimation(
+      parent: _slideController,
+      curve: Curves.easeOutCubic,
+    ));
 
-    _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _fadeController, curve: Curves.easeOut),
-    );
+    _fadeAnimation = Tween<double>(
+      begin: 0.0,
+      end: 1.0,
+    ).animate(CurvedAnimation(
+      parent: _fadeController,
+      curve: Curves.easeOut,
+    ));
 
-    _bikeAnimationController.repeat(reverse: true);
+    _mapOpacityAnimation = Tween<double>(
+      begin: 0.0,
+      end: 1.0,
+    ).animate(CurvedAnimation(
+      parent: _mapTransitionController,
+      curve: Curves.easeInOut,
+    ));
+
+    // Start initial animations
+    _slideController.forward();
     _fadeController.forward();
-  }
 
-  Future<void> _loadDriverIcon() async {
-    try {
-      final BitmapDescriptor icon = await BitmapDescriptor.fromAssetImage(
-        const ImageConfiguration(size: AppConstants.iconSize),
-        'assets/bike_mascot.png',
-      );
-      setState(() {
-        _driverIcon = icon;
-        _updateMarkers();
-      });
-    } catch (e) {
-      // Use default icon if asset loading fails
-      setState(() {
-        _driverIcon =
-            BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange);
-        _updateMarkers();
-      });
-    }
-  }
-
-  void _startCountdown() {
-    _countdownTimer = Timer.periodic(AppConstants.countdownInterval, (timer) {
-      if (mounted && _arrivalMinutes > 0) {
-        setState(() {
-          _arrivalMinutes--;
-        });
-      } else {
-        timer.cancel();
+    // Auto-transition to map after 2 seconds
+    _transitionTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) {
+        _transitionToMap();
       }
     });
   }
 
-  void _disposeResources() {
-    _bikeAnimationController.dispose();
-    _fadeController.dispose();
-    _countdownTimer?.cancel();
-    _mapController?.dispose();
+  void _initializeTracking() {
+    _getCurrentLocation();
+    _startDeliveryCountdown();
+    _calculateDriverPosition();
   }
 
-  // Location Methods
+  void _transitionToMap() {
+    setState(() {
+      _showMap = true;
+    });
+    _mapTransitionController.forward();
+  }
+
+  void _calculateDriverPosition() {
+    // Calculate driver position approximately 1km away from customer
+    const double earthRadius = 6371000; // meters
+    const double distance = 1000; // 1km in meters
+
+    final random = Random();
+    double bearing = random.nextDouble() * 2 * pi;
+
+    double lat1Rad = _customerLatitude * (pi / 180);
+    double lon1Rad = _customerLongitude * (pi / 180);
+    double angularDistance = distance / earthRadius;
+
+    double lat2Rad = asin(sin(lat1Rad) * cos(angularDistance) +
+        cos(lat1Rad) * sin(angularDistance) * cos(bearing));
+
+    double lon2Rad = lon1Rad +
+        atan2(sin(bearing) * sin(angularDistance) * cos(lat1Rad),
+            cos(angularDistance) - sin(lat1Rad) * sin(lat2Rad));
+
+    setState(() {
+      _driverLatitude = lat2Rad * (180 / pi);
+      _driverLongitude = lon2Rad * (180 / pi);
+      _driverDistance = 1.0;
+    });
+
+    _getDriverAddress();
+  }
+
   Future<void> _getCurrentLocation() async {
     try {
-      if (!await _checkLocationPermissions()) return;
+      bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        setState(() {
+          _customerAddress = "Savanna, Nairobi, Kenya";
+        });
+        return;
+      }
 
-      final Position position = await Geolocator.getCurrentPosition(
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+        if (permission == LocationPermission.denied) {
+          setState(() {
+            _customerAddress = "Savanna, Nairobi, Kenya";
+          });
+          return;
+        }
+      }
+
+      if (permission == LocationPermission.deniedForever) {
+        setState(() {
+          _customerAddress = "Savanna, Nairobi, Kenya";
+        });
+        return;
+      }
+
+      Position position = await Geolocator.getCurrentPosition(
         desiredAccuracy: LocationAccuracy.high,
-        timeLimit: AppConstants.locationTimeout,
+        timeLimit: const Duration(seconds: 10),
       );
 
       setState(() {
-        _customerLocation = _customerLocation.copyWith(
-          position: position,
-          isLoading: false,
-        );
-        _updateMarkers();
+        _customerLatitude = position.latitude;
+        _customerLongitude = position.longitude;
       });
 
-      await _getAddressFromCoordinates(
+      await _convertCoordinatesToAddress(position);
+      _calculateDriverPosition();
+    } catch (e) {
+      setState(() {
+        _customerAddress = "Savanna, Nairobi, Kenya";
+      });
+    }
+  }
+
+  Future<void> _convertCoordinatesToAddress(Position position) async {
+    try {
+      List<Placemark> placemarks = await placemarkFromCoordinates(
         position.latitude,
         position.longitude,
-        isCustomer: true,
       );
 
-      if (_mapController != null) {
-        _fitMapToMarkers();
-      }
-    } catch (e) {
-      setState(() {
-        _customerLocation = _customerLocation.copyWith(
-          isLoading: false,
-          error: 'Unable to get location: $e',
-        );
-      });
-    }
-  }
+      if (placemarks.isNotEmpty && mounted) {
+        Placemark place = placemarks[0];
+        String address = '';
 
-  Future<bool> _checkLocationPermissions() async {
-    if (!await Geolocator.isLocationServiceEnabled()) {
-      setState(() {
-        _customerLocation = _customerLocation.copyWith(
-          isLoading: false,
-          error: 'Location services disabled',
-        );
-      });
-      return false;
-    }
-
-    LocationPermission permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-      if (permission == LocationPermission.denied) {
-        setState(() {
-          _customerLocation = _customerLocation.copyWith(
-            isLoading: false,
-            error: 'Location permission denied',
-          );
-        });
-        return false;
-      }
-    }
-
-    if (permission == LocationPermission.deniedForever) {
-      setState(() {
-        _customerLocation = _customerLocation.copyWith(
-          isLoading: false,
-          error: 'Location permission permanently denied',
-        );
-      });
-      return false;
-    }
-
-    return true;
-  }
-
-  Future<void> _getAddressFromCoordinates(
-    double latitude,
-    double longitude, {
-    required bool isCustomer,
-  }) async {
-    try {
-      final List<Placemark> placemarks = await placemarkFromCoordinates(
-        latitude,
-        longitude,
-      );
-
-      if (placemarks.isNotEmpty) {
-        final place = placemarks.first;
-        final address = '${place.street}, ${place.locality}, ${place.country}';
-
-        setState(() {
-          if (isCustomer) {
-            _customerLocation = _customerLocation.copyWith(address: address);
-          } else {
-            _driverLocation = _driverLocation.copyWith(address: address);
-          }
-        });
-      }
-    } catch (e) {
-      final errorAddress = 'Address not found';
-      setState(() {
-        if (isCustomer) {
-          _customerLocation = _customerLocation.copyWith(address: errorAddress);
-        } else {
-          _driverLocation = _driverLocation.copyWith(address: errorAddress);
+        if (place.subLocality != null && place.subLocality!.isNotEmpty) {
+          address += '${place.subLocality}, ';
         }
-      });
+        if (place.locality != null && place.locality!.isNotEmpty) {
+          address += '${place.locality}, ';
+        }
+        if (place.country != null && place.country!.isNotEmpty) {
+          address += place.country!;
+        }
+
+        address = address.replaceAll(RegExp(r', $'), '');
+
+        setState(() {
+          _customerAddress = address.isNotEmpty ? address : 'Current Location';
+        });
+      }
+    } catch (e) {
+      debugPrint('Error converting coordinates to address: $e');
     }
   }
 
   Future<void> _getDriverAddress() async {
-    await _getAddressFromCoordinates(
-      _driver.latitude,
-      _driver.longitude,
-      isCustomer: false,
-    );
-  }
-
-  // Map Methods
-  void _updateMarkers() {
-    _markers.clear();
-
-    // Driver marker
-    _markers.add(
-      Marker(
-        markerId: const MarkerId('driver'),
-        position: LatLng(_driver.latitude, _driver.longitude),
-        icon: _driverIcon ??
-            BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange),
-        infoWindow: InfoWindow(
-          title: _driver.name,
-          snippet: 'Your delivery driver',
-        ),
-      ),
-    );
-
-    // Customer marker
-    if (_customerLocation.position != null) {
-      _markers.add(
-        Marker(
-          markerId: const MarkerId('customer'),
-          position: LatLng(
-            _customerLocation.position!.latitude,
-            _customerLocation.position!.longitude,
-          ),
-          icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueBlue),
-          infoWindow: const InfoWindow(
-            title: 'Your Location',
-            snippet: 'Delivery destination',
-          ),
-        ),
-      );
-    }
-  }
-
-  void _fitMapToMarkers() {
-    if (_customerLocation.position == null || _mapController == null) return;
-
-    final double minLat =
-        min(_driver.latitude, _customerLocation.position!.latitude);
-    final double maxLat =
-        max(_driver.latitude, _customerLocation.position!.latitude);
-    final double minLng =
-        min(_driver.longitude, _customerLocation.position!.longitude);
-    final double maxLng =
-        max(_driver.longitude, _customerLocation.position!.longitude);
-
-    _mapController!.animateCamera(
-      CameraUpdate.newLatLngBounds(
-        LatLngBounds(
-          southwest: LatLng(minLat - AppConstants.mapPadding,
-              minLng - AppConstants.mapPadding),
-          northeast: LatLng(maxLat + AppConstants.mapPadding,
-              maxLng + AppConstants.mapPadding),
-        ),
-        AppConstants.mapBounds,
-      ),
-    );
-  }
-
-  // Utility Methods
-  double _calculateDistance() {
-    if (_customerLocation.position == null) return 0.0;
-
-    return Geolocator.distanceBetween(
-          _customerLocation.position!.latitude,
-          _customerLocation.position!.longitude,
-          _driver.latitude,
-          _driver.longitude,
-        ) /
-        1000;
-  }
-
-  // Action Methods
-  Future<void> _callDriver() async {
-    HapticFeedback.lightImpact();
-    final Uri phoneUri = Uri(scheme: 'tel', path: _driver.phone);
-
     try {
-      if (await canLaunchUrl(phoneUri)) {
-        await launchUrl(phoneUri);
-      } else {
-        _showErrorSnackBar('Unable to open phone dialer');
+      List<Placemark> placemarks = await placemarkFromCoordinates(
+        _driverLatitude,
+        _driverLongitude,
+      );
+
+      if (placemarks.isNotEmpty && mounted) {
+        Placemark place = placemarks[0];
+        String address = '';
+
+        if (place.street != null && place.street!.isNotEmpty) {
+          address += '${place.street}, ';
+        }
+        if (place.locality != null && place.locality!.isNotEmpty) {
+          address += place.locality!;
+        }
+
+        address = address.replaceAll(RegExp(r', $'), '');
+
+        setState(() {
+          _driverAddress =
+              address.isNotEmpty ? address : '19 Mogotio Rd, Nairobi';
+        });
       }
     } catch (e) {
-      _showErrorSnackBar('Error: $e');
+      debugPrint('Error getting driver address: $e');
     }
   }
 
-  void _showErrorSnackBar(String message) {
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(message),
-          backgroundColor: Colors.red,
-        ),
-      );
-    }
-  }
-
-  void _cancelOrder() {
-    HapticFeedback.mediumImpact();
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => _buildCancelOrderDialog(),
-    );
-  }
-
-  void _toggleMapView() {
-    HapticFeedback.lightImpact();
-    setState(() {
-      _showMap = !_showMap;
+  void _startDeliveryCountdown() {
+    _deliveryTimer = Timer.periodic(const Duration(minutes: 1), (timer) {
+      if (mounted) {
+        setState(() {
+          if (_deliveryMinutes > 1) {
+            _deliveryMinutes--;
+            // Simulate driver getting closer
+            if (_driverDistance > 0.1) {
+              _driverDistance = (_driverDistance - 0.2).clamp(0.0, 10.0);
+            }
+          } else {
+            _deliveryMinutes = 1;
+            timer.cancel();
+          }
+        });
+      }
     });
+  }
+
+  void _makeCall() {
+    HapticFeedback.mediumImpact();
+    // Implement call functionality
+    debugPrint('Calling driver: $_driverName');
   }
 
   void _goBack() {
@@ -441,751 +281,647 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
     Navigator.pop(context);
   }
 
-  // UI Building Methods
-  Widget _buildCancelOrderDialog() {
-    return Dialog(
-      key: UniqueKey(),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      elevation: 0,
-      backgroundColor: Colors.transparent,
-      child: Container(
-        padding: const EdgeInsets.all(24),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.15),
-              blurRadius: 40,
-              offset: const Offset(0, 20),
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _buildDialogIcon(),
-            const SizedBox(height: 20),
-            _buildDialogTitle(),
-            const SizedBox(height: 12),
-            _buildDialogDescription(),
-            const SizedBox(height: 24),
-            _buildDialogButtons(),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDialogIcon() {
-    return Container(
-      width: 80,
-      height: 80,
-      decoration: BoxDecoration(
-        color: Colors.red.withOpacity(0.1),
-        shape: BoxShape.circle,
-      ),
-      child: const Icon(
-        Icons.cancel,
-        size: 50,
-        color: Colors.red,
-      ),
-    );
-  }
-
-  Widget _buildDialogTitle() {
-    return const Text(
-      'Cancel Order?',
-      style: TextStyle(
-        fontSize: 24,
-        fontWeight: FontWeight.w700,
-        color: AppConstants.primaryColor,
-      ),
-    );
-  }
-
-  Widget _buildDialogDescription() {
-    return const Text(
-      'Are you sure you want to cancel your order? This action cannot be undone.',
-      style: TextStyle(
-        fontSize: 16,
-        color: AppConstants.secondaryTextColor,
-      ),
-      textAlign: TextAlign.center,
-    );
-  }
-
-  Widget _buildDialogButtons() {
-    return Row(
-      children: [
-        Expanded(child: _buildKeepOrderButton()),
-        const SizedBox(width: 12),
-        Expanded(child: _buildCancelOrderButton()),
-      ],
-    );
-  }
-
-  Widget _buildKeepOrderButton() {
-    return Container(
-      height: 56,
-      decoration: BoxDecoration(
-        color: const Color(0xFFF8F9FA),
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: const Color(0xFFE9ECEF)),
-      ),
-      child: TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        style: TextButton.styleFrom(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-        ),
-        child: const Text(
-          'Keep Order',
-          style: TextStyle(
-            color: AppConstants.primaryColor,
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCancelOrderButton() {
-    return Container(
-      height: 56,
-      decoration: BoxDecoration(
-        color: Colors.red,
-        borderRadius: BorderRadius.circular(28),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.red.withOpacity(0.4),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: TextButton(
-        onPressed: () {
-          Navigator.of(context).pop(); // Close dialog
-          Navigator.of(context).pop(); // Go back to previous screen
-          // Add more navigation pops if needed based on your app structure
-        },
-        style: TextButton.styleFrom(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-        ),
-        child: const Text(
-          'Cancel Order',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildAppBar() {
-    return Container(
-      height: 60,
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Row(
-        children: [
-          _buildBackButton(),
-          Expanded(child: _buildAppBarTitle()),
-          _buildMapToggleButton(),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildBackButton() {
-    return Container(
-      width: 40,
-      height: 40,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.08),
-            blurRadius: 15,
-            offset: const Offset(0, 5),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(20),
-          onTap: _goBack,
-          child: const Icon(
-            Icons.arrow_back_ios_new,
-            color: AppConstants.primaryColor,
-            size: 18,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildAppBarTitle() {
-    return Center(
-      child: Text(
-        _showMap ? 'Live Map' : 'Track Order',
-        style: const TextStyle(
-          fontSize: 20,
-          fontWeight: FontWeight.w700,
-          color: AppConstants.primaryColor,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildMapToggleButton() {
-    return Container(
-      width: 40,
-      height: 40,
-      decoration: BoxDecoration(
-        color: _showMap ? AppConstants.accentColor : Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.08),
-            blurRadius: 15,
-            offset: const Offset(0, 5),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(20),
-          onTap: _toggleMapView,
-          child: Icon(
-            _showMap ? Icons.visibility : Icons.map,
-            color: _showMap ? Colors.white : AppConstants.primaryColor,
-            size: 18,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildMapView() {
-    return Container(
-      height: 300,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.1),
-            blurRadius: 20,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
-        child: GoogleMap(
-          onMapCreated: (GoogleMapController controller) {
-            _mapController = controller;
-            if (_customerLocation.position != null) {
-              _fitMapToMarkers();
-            }
-          },
-          initialCameraPosition: CameraPosition(
-            target: LatLng(_driver.latitude, _driver.longitude),
-            zoom: 14.0,
-          ),
-          markers: _markers,
-          myLocationEnabled: false,
-          myLocationButtonEnabled: false,
-          zoomControlsEnabled: false,
-          mapToolbarEnabled: false,
-          compassEnabled: false,
-          mapType: MapType.normal,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildIllustrationView() {
-    return SizedBox(
-      height: 300,
-      child: Stack(
-        children: [
-          _buildBackgroundElements(),
-          _buildAnimatedBike(),
-          _buildCustomerLocationIndicator(),
-          _buildMapToggleOverlay(),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildBackgroundElements() {
-    return Stack(
-      children: [
-        Positioned(
-          top: 20,
-          left: 50,
-          child: Container(
-            width: 60,
-            height: 60,
-            decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.3),
-              borderRadius: BorderRadius.circular(30),
-            ),
-          ),
-        ),
-        Positioned(
-          top: 100,
-          right: 30,
-          child: Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: AppConstants.accentColor.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(20),
-            ),
-          ),
-        ),
-        Positioned(
-          bottom: 50,
-          left: 30,
-          child: Container(
-            width: 80,
-            height: 80,
-            decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.2),
-              borderRadius: BorderRadius.circular(40),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildAnimatedBike() {
-    return Center(
-      child: AnimatedBuilder(
-        animation: _bikeAnimation,
-        builder: (context, child) {
-          return Transform.translate(
-            offset: Offset(
-              sin(_bikeAnimation.value * 2 * pi) * 10,
-              cos(_bikeAnimation.value * 2 * pi) * 5,
-            ),
-            child: GestureDetector(
-              onTap: _toggleMapView,
-              child: Container(
-                width: 120,
-                height: 120,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(60),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppConstants.accentColor.withOpacity(0.3),
-                      blurRadius: 30,
-                      offset: const Offset(0, 15),
-                    ),
-                  ],
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(60),
-                  child: Image.asset(
-                    'assets/bike_mascot.png',
-                    fit: BoxFit.contain,
-                    errorBuilder: (context, error, stackTrace) {
-                      return Container(
-                        decoration: BoxDecoration(
-                          color: AppConstants.accentColor.withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(60),
-                        ),
-                        child: const Icon(
-                          Icons.delivery_dining,
-                          size: 60,
-                          color: AppConstants.accentColor,
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildCustomerLocationIndicator() {
-    return Positioned(
-      bottom: 20,
-      right: 40,
-      child: Column(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: const BoxDecoration(
-              color: AppConstants.blueColor,
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.check,
-              color: Colors.white,
-              size: 24,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Container(
-            width: 20,
-            height: 20,
-            decoration: BoxDecoration(
-              color: AppConstants.blueColor,
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.white, width: 3),
-            ),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'You',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-              color: AppConstants.primaryColor,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMapToggleOverlay() {
-    return Positioned(
-      top: 20,
-      right: 20,
-      child: Container(
-        width: 40,
-        height: 40,
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.1),
-              blurRadius: 10,
-              offset: const Offset(0, 5),
-            ),
-          ],
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(20),
-            onTap: _toggleMapView,
-            child: const Icon(
-              Icons.map,
-              color: AppConstants.primaryColor,
-              size: 20,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildArrivalTime() {
-    return Text(
-      'Arriving in $_arrivalMinutes min',
-      style: const TextStyle(
-        fontSize: 28,
-        fontWeight: FontWeight.w700,
-        color: AppConstants.primaryColor,
-      ),
-    );
-  }
-
-  Widget _buildDriverInfoCard() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.08),
-            blurRadius: 30,
-            offset: const Offset(0, 15),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          _buildDriverAvatar(),
-          const SizedBox(width: 16),
-          _buildDriverInfo(),
-          _buildCallButton(),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDriverAvatar() {
-    return Container(
-      width: 60,
-      height: 60,
-      decoration: BoxDecoration(
-        color: AppConstants.accentColor.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(30),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(30),
-        child: Image.asset(
-          'assets/driver_avatar.png',
-          fit: BoxFit.cover,
-          errorBuilder: (context, error, stackTrace) {
-            return Container(
-              decoration: BoxDecoration(
-                color: AppConstants.accentColor.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(30),
-              ),
-              child: const Icon(
-                Icons.person,
-                size: 30,
-                color: AppConstants.accentColor,
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDriverInfo() {
-    return Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            _driver.name,
-            style: const TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w700,
-              color: AppConstants.primaryColor,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Driver • ${_calculateDistance().toStringAsFixed(1)} km away',
-            style: const TextStyle(
-              fontSize: 14,
-              color: AppConstants.secondaryTextColor,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCallButton() {
-    return Container(
-      width: 80,
-      height: 40,
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [AppConstants.accentColor, Color(0xFFFFA726)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: AppConstants.accentColor.withOpacity(0.3),
-            blurRadius: 15,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(20),
-          onTap: _callDriver,
-          child: const Center(
-            child: Text(
-              'Call',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildLocationInfo() {
-    if (_customerLocation.position == null &&
-        _customerLocation.error?.isEmpty != false) {
-      return const SizedBox.shrink();
-    }
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 15,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildLocationRow(
-            icon: Icons.location_on,
-            iconColor: AppConstants.blueColor,
-            text: _customerLocation.position != null
-                ? 'Your address: ${_customerLocation.address ?? 'Getting address...'}'
-                : _customerLocation.error ?? 'Getting your precise location...',
-          ),
-          const SizedBox(height: 8),
-          _buildLocationRow(
-            icon: Icons.delivery_dining,
-            iconColor: AppConstants.accentColor,
-            text:
-                'Driver address: ${_driverLocation.address ?? 'Getting address...'}',
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildLocationRow({
-    required IconData icon,
-    required Color iconColor,
-    required String text,
-  }) {
-    return Row(
-      children: [
-        Container(
-          width: 40,
-          height: 40,
-          decoration: BoxDecoration(
-            color: iconColor.withOpacity(0.1),
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Icon(
-            icon,
-            color: iconColor,
-            size: 20,
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(
-            text,
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-              color: AppConstants.primaryColor,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildCancelOrderButtonSection() {
-    return Container(
-      width: double.infinity,
-      height: 56,
-      decoration: BoxDecoration(
-        color: const Color(0xFFE3F2FD),
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(
-          color: AppConstants.blueColor,
-          width: 2,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: AppConstants.blueColor.withOpacity(0.1),
-            blurRadius: 20,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: ElevatedButton(
-        onPressed: _cancelOrder,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: Colors.transparent,
-          shadowColor: Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(28),
-          ),
-        ),
-        child: const Text(
-          'Cancel Order',
-          style: TextStyle(
-            color: AppConstants.blueColor,
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.5,
-          ),
-        ),
-      ),
-    );
+  @override
+  void dispose() {
+    _slideController.dispose();
+    _fadeController.dispose();
+    _mapTransitionController.dispose();
+    _transitionTimer?.cancel();
+    _deliveryTimer?.cancel();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppConstants.backgroundColor,
+      backgroundColor: const Color(0xFFE8F4FD),
       body: SafeArea(
-        child: FadeTransition(
-          opacity: _fadeAnimation,
-          child: Column(
+        child: Stack(
+          children: [
+            // Track Order Screen (shows first for 2 seconds)
+            if (!_showMap)
+              SlideTransition(
+                position: _slideAnimation,
+                child: FadeTransition(
+                  opacity: _fadeAnimation,
+                  child: _buildTrackOrderScreen(),
+                ),
+              ),
+
+            // Live Map Screen (shows after transition)
+            if (_showMap)
+              FadeTransition(
+                opacity: _mapOpacityAnimation,
+                child: _buildLiveMapScreen(),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTrackOrderScreen() {
+    return Column(
+      children: [
+        // Custom App Bar
+        Container(
+          height: 60,
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Row(
             children: [
-              _buildAppBar(),
-              Expanded(
-                child: SingleChildScrollView(
-                  physics: const BouncingScrollPhysics(),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: Column(
-                      children: [
-                        const SizedBox(height: 40),
-                        AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 500),
-                          child: _showMap
-                              ? _buildMapView()
-                              : _buildIllustrationView(),
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.08),
+                      blurRadius: 15,
+                      offset: const Offset(0, 5),
+                    ),
+                  ],
+                ),
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(20),
+                    onTap: _goBack,
+                    child: const Icon(
+                      Icons.arrow_back_ios_new,
+                      color: Color(0xFF2C3E50),
+                      size: 18,
+                    ),
+                  ),
+                ),
+              ),
+              const Expanded(
+                child: Center(
+                  child: Text(
+                    'Track Order',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF2C3E50),
+                    ),
+                  ),
+                ),
+              ),
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.08),
+                      blurRadius: 15,
+                      offset: const Offset(0, 5),
+                    ),
+                  ],
+                ),
+                child: const Icon(
+                  Icons.content_copy,
+                  color: Color(0xFF2C3E50),
+                  size: 18,
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        Expanded(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              // Driver Animation Circle (smaller mascot)
+              Container(
+                width: 120,
+                height: 120,
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.9),
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.1),
+                      blurRadius: 30,
+                      offset: const Offset(0, 15),
+                    ),
+                  ],
+                ),
+                child: Center(
+                  child: Container(
+                    width: 60,
+                    height: 60,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFF7B2F).withOpacity(0.1),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.motorcycle,
+                      size: 36,
+                      color: Color(0xFFFF7B2F),
+                    ),
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 40),
+
+              // "You" indicator
+              Column(
+                children: [
+                  Container(
+                    width: 12,
+                    height: 12,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFF2196F3),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'You',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF2C3E50),
+                    ),
+                  ),
+                ],
+              ),
+
+              const SizedBox(height: 60),
+
+              // Arrival Time
+              Text(
+                'Arriving in $_deliveryMinutes min',
+                style: const TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF2C3E50),
+                ),
+              ),
+
+              const SizedBox(height: 40),
+
+              // Driver Info Card
+              Container(
+                margin: const EdgeInsets.symmetric(horizontal: 20),
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.08),
+                      blurRadius: 20,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFF7B2F).withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Icon(
+                        Icons.person,
+                        color: Color(0xFFFF7B2F),
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _driverName,
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF2C3E50),
+                            ),
+                          ),
+                          Text(
+                            'Driver • ${_driverDistance.toStringAsFixed(1)} km away',
+                            style: const TextStyle(
+                              fontSize: 14,
+                              color: Color(0xFF7F8C8D),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    GestureDetector(
+                      onTap: _makeCall,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 8),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFFFF7B2F), Color(0xFFFFA726)],
+                          ),
+                          borderRadius: BorderRadius.circular(20),
                         ),
-                        const SizedBox(height: 20),
-                        _buildArrivalTime(),
-                        const SizedBox(height: 30),
-                        _buildDriverInfoCard(),
-                        const SizedBox(height: 30),
-                        _buildLocationInfo(),
-                        const SizedBox(height: 30),
-                        _buildCancelOrderButtonSection(),
-                        const SizedBox(height: 30),
+                        child: const Text(
+                          'Call',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 20),
+
+              // Location Info Card
+              Container(
+                margin: const EdgeInsets.symmetric(horizontal: 20),
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.08),
+                      blurRadius: 20,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.location_on,
+                          color: Color(0xFF2196F3),
+                          size: 20,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            'Your address: $_customerAddress',
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF2C3E50),
+                            ),
+                          ),
+                        ),
                       ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.home_work,
+                          color: Color(0xFFFF7B2F),
+                          size: 20,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            'Driver address: $_driverAddress',
+                            style: const TextStyle(
+                              fontSize: 14,
+                              color: Color(0xFF7F8C8D),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLiveMapScreen() {
+    return Column(
+      children: [
+        // Custom App Bar
+        Container(
+          height: 60,
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.08),
+                      blurRadius: 15,
+                      offset: const Offset(0, 5),
+                    ),
+                  ],
+                ),
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(20),
+                    onTap: _goBack,
+                    child: const Icon(
+                      Icons.arrow_back_ios_new,
+                      color: Color(0xFF2C3E50),
+                      size: 18,
+                    ),
+                  ),
+                ),
+              ),
+              const Expanded(
+                child: Center(
+                  child: Text(
+                    'Live Map',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF2C3E50),
+                    ),
+                  ),
+                ),
+              ),
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFF7B2F),
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFFFF7B2F).withOpacity(0.3),
+                      blurRadius: 15,
+                      offset: const Offset(0, 5),
+                    ),
+                  ],
+                ),
+                child: const Icon(
+                  Icons.visibility,
+                  color: Colors.white,
+                  size: 18,
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        // Map Container
+        Expanded(
+          child: Container(
+            margin: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(20),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.1),
+                  blurRadius: 20,
+                  offset: const Offset(0, 10),
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: Stack(
+                children: [
+                  // Mock Map Background
+                  Container(
+                    width: double.infinity,
+                    height: double.infinity,
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          Color(0xFFE8F5E8),
+                          Color(0xFFF0F8F0),
+                        ],
+                      ),
+                    ),
+                    child: CustomPaint(
+                      painter: MapPainter(),
+                    ),
+                  ),
+
+                  // Driver Motorcycle Icon (smaller, positioned about 1km away)
+                  Positioned(
+                    top: 60,
+                    left: 60,
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFFF7B2F),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.motorcycle,
+                        color: Colors.white,
+                        size: 16,
+                      ),
+                    ),
+                  ),
+
+                  // Customer Location (Blue Pin)
+                  Positioned(
+                    bottom: 120,
+                    right: 80,
+                    child: Container(
+                      width: 20,
+                      height: 20,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFF2196F3),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.person,
+                        color: Colors.white,
+                        size: 12,
+                      ),
+                    ),
+                  ),
+
+                  // Map Labels
+                  const Positioned(
+                    top: 100,
+                    left: 40,
+                    child: Text(
+                      'Wangige',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF2C3E50),
+                      ),
+                    ),
+                  ),
+                  const Positioned(
+                    bottom: 200,
+                    left: 80,
+                    child: Text(
+                      'Nairobi',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF2C3E50),
+                      ),
+                    ),
+                  ),
+                  const Positioned(
+                    top: 80,
+                    right: 40,
+                    child: Text(
+                      'New NJ\nTown',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w500,
+                        color: Color(0xFF7F8C8D),
+                      ),
+                    ),
+                  ),
+
+                  // Road indicators
+                  Positioned(
+                    top: 120,
+                    left: 20,
+                    child: Container(
+                      padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: Color(0xFF4CAF50),
+                        borderRadius: BorderRadius.all(Radius.circular(4)),
+                      ),
+                      child: const Text(
+                        'A104',
+                        style: TextStyle(
+                          fontSize: 8,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // Google attribution
+                  const Positioned(
+                    bottom: 10,
+                    left: 10,
+                    child: Text(
+                      'Google',
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: Color(0xFF667085),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+
+        // Arrival Time
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Text(
+            'Arriving in $_deliveryMinutes min',
+            style: const TextStyle(
+              fontSize: 28,
+              fontWeight: FontWeight.w800,
+              color: Color(0xFF2C3E50),
+            ),
+          ),
+        ),
+
+        const SizedBox(height: 20),
+
+        // Driver Info Card
+        Container(
+          margin: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.08),
+                blurRadius: 20,
+                offset: const Offset(0, 10),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFF7B2F).withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: const Icon(
+                  Icons.person,
+                  color: Color(0xFFFF7B2F),
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _driverName,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF2C3E50),
+                      ),
+                    ),
+                    Text(
+                      'Driver • ${_driverDistance.toStringAsFixed(1)} km away',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: Color(0xFF7F8C8D),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              GestureDetector(
+                onTap: _makeCall,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFFFF7B2F), Color(0xFFFFA726)],
+                    ),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const Text(
+                    'Call',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
@@ -1193,7 +929,114 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
             ],
           ),
         ),
-      ),
+
+        const SizedBox(height: 20),
+
+        // Address Information
+        Container(
+          margin: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.08),
+                blurRadius: 20,
+                offset: const Offset(0, 10),
+              ),
+            ],
+          ),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.location_on,
+                    color: Color(0xFF2196F3),
+                    size: 20,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Your address: $_customerAddress',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF2C3E50),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  const Icon(
+                    Icons.home_work,
+                    color: Color(0xFFFF7B2F),
+                    size: 20,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Driver address: $_driverAddress',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: Color(0xFF7F8C8D),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 30),
+      ],
     );
   }
+}
+
+// Custom painter to draw map-like roads and areas
+class MapPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint();
+
+    // Draw roads
+    paint.color = const Color(0xFFBDBDBD);
+    paint.strokeWidth = 3;
+    paint.style = PaintingStyle.stroke;
+
+    // Main roads
+    final path = Path();
+    path.moveTo(0, size.height * 0.3);
+    path.quadraticBezierTo(size.width * 0.3, size.height * 0.4,
+        size.width * 0.6, size.height * 0.2);
+    path.quadraticBezierTo(
+        size.width * 0.8, size.height * 0.1, size.width, size.height * 0.4);
+    canvas.drawPath(path, paint);
+
+    // Secondary road
+    final path2 = Path();
+    path2.moveTo(size.width * 0.2, size.height * 0.8);
+    path2.quadraticBezierTo(size.width * 0.5, size.height * 0.7,
+        size.width * 0.8, size.height * 0.9);
+    canvas.drawPath(path2, paint);
+
+    // Draw some "blocks"
+    paint.style = PaintingStyle.fill;
+    paint.color = const Color(0xFFE0E0E0);
+    canvas.drawRect(
+        Rect.fromLTWH(size.width * 0.1, size.height * 0.1, 40, 40), paint);
+    canvas.drawRect(
+        Rect.fromLTWH(size.width * 0.7, size.height * 0.3, 30, 30), paint);
+    canvas.drawRect(
+        Rect.fromLTWH(size.width * 0.5, size.height * 0.7, 35, 35), paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
