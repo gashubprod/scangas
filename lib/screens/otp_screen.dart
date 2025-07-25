@@ -92,36 +92,34 @@ class _OtpScreenState extends State<OtpScreen> {
     final screenWidth = screenSize.width;
     final keyboardHeight = MediaQuery.of(context).viewInsets.bottom;
     final availableHeight = screenHeight - keyboardHeight;
-    
+
     // Dynamic sizing based on screen size
     final isSmallScreen = screenHeight < 700;
     final isVerySmallScreen = screenHeight < 600;
     final keyboardVisible = keyboardHeight > 0;
-    
+
     return Scaffold(
       resizeToAvoidBottomInset: true,
-      backgroundColor: const Color(0xFFE8F4FD),
+      backgroundColor: const Color(0xFFEDF4EC), // Updated background
       body: SafeArea(
         child: Padding(
           padding: EdgeInsets.symmetric(
-            horizontal: screenWidth * 0.08, // 8% of screen width
+            horizontal: screenWidth * 0.08,
           ),
           child: Column(
             children: [
-              // Top spacing - adaptive
               SizedBox(
-                height: keyboardVisible 
-                    ? availableHeight * 0.02 
+                height: keyboardVisible
+                    ? availableHeight * 0.02
                     : availableHeight * 0.05,
               ),
-              
-              // Mascot Image - flexible size
+
               if (!keyboardVisible || !isVerySmallScreen)
                 Flexible(
                   flex: keyboardVisible ? 2 : 3,
                   child: Container(
                     constraints: BoxConstraints(
-                      maxHeight: keyboardVisible 
+                      maxHeight: keyboardVisible
                           ? (isSmallScreen ? 80 : 100)
                           : (isSmallScreen ? 120 : 150),
                       maxWidth: screenWidth * 0.4,
@@ -132,37 +130,35 @@ class _OtpScreenState extends State<OtpScreen> {
                     ),
                   ),
                 ),
-              
-              // Spacing after image
+
               SizedBox(
-                height: keyboardVisible 
+                height: keyboardVisible
                     ? availableHeight * 0.02
                     : availableHeight * 0.03,
               ),
-              
-              // Title - iPhone style with original colors
+
+              // Title
               Text(
                 "Verify Phone Number",
                 style: GoogleFonts.inter(
-                  fontSize: keyboardVisible 
+                  fontSize: keyboardVisible
                       ? (isSmallScreen ? 22 : 26)
                       : (isSmallScreen ? 26 : 32),
                   fontWeight: FontWeight.w700,
-                  color: const Color(0xFF1E3A8A), // Original blue
+                  color: const Color(0xFF333333), // Headings
                   letterSpacing: -0.3,
                 ),
                 textAlign: TextAlign.center,
               ),
-              
-              // Small spacing
+
               SizedBox(height: availableHeight * 0.01),
-              
-              // Subtitle - iPhone style with original colors
+
+              // Subtitle
               Text(
                 "Enter the 6-digit code sent to +254 7xx xxx xxx",
                 style: GoogleFonts.inter(
                   fontSize: keyboardVisible ? 14 : 16,
-                  color: const Color(0xFF64748B), // Original gray
+                  color: const Color(0xFF666666), // Labels
                   height: 1.3,
                   fontWeight: FontWeight.w400,
                 ),
@@ -170,46 +166,46 @@ class _OtpScreenState extends State<OtpScreen> {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
-              
-              // Main content spacing
+
               SizedBox(
-                height: keyboardVisible 
+                height: keyboardVisible
                     ? availableHeight * 0.03
                     : availableHeight * 0.05,
               ),
-              
-              // OTP Input Fields - iPhone style with original colors
+
+              // OTP Input Fields
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: List.generate(6, (index) {
-                  final fieldSize = (screenWidth - 80) / 8; // Account for padding and spacing
+                  final fieldSize = (screenWidth - 80) / 8;
                   final finalFieldSize = fieldSize.clamp(
-                    keyboardVisible ? 35.0 : 40.0, // Min size
-                    keyboardVisible ? 45.0 : 55.0, // Max size
+                    keyboardVisible ? 35.0 : 40.0,
+                    keyboardVisible ? 45.0 : 55.0,
                   );
-                  
+
                   final bool isFocused = _focusNodes[index].hasFocus;
                   final bool hasText = _controllers[index].text.isNotEmpty;
-                  
+
                   return AnimatedContainer(
                     duration: const Duration(milliseconds: 200),
                     width: finalFieldSize,
                     height: keyboardVisible ? 45 : 56,
                     decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(14), // iPhone-like rounded corners
+                      color: Colors.white, // Card/Container
+                      borderRadius: BorderRadius.circular(14),
                       border: Border.all(
                         color: isFocused
-                            ? const Color(0xFF1E3A8A) // Original blue
-                            : hasText 
-                                ? const Color(0xFF1E3A8A) // Original blue for filled
-                                : const Color(0xFFE2E8F0), // Original light gray border
+                            ? const Color(0xFF00AE04) // Highlight
+                            : hasText
+                                ? const Color(
+                                    0xFF00AE04) // Highlight for filled
+                                : const Color(0xFFE2E8F0),
                         width: isFocused ? 2 : 1.5,
                       ),
                       boxShadow: [
                         if (isFocused)
                           BoxShadow(
-                            color: const Color(0xFF1E3A8A).withOpacity(0.15),
+                            color: const Color(0xFF00AE04).withOpacity(0.12),
                             blurRadius: 8,
                             offset: const Offset(0, 2),
                           )
@@ -231,7 +227,7 @@ class _OtpScreenState extends State<OtpScreen> {
                       style: GoogleFonts.inter(
                         fontSize: keyboardVisible ? 20 : 24,
                         fontWeight: FontWeight.w600,
-                        color: const Color(0xFF1E3A8A), // Original text color
+                        color: const Color(0xFF333333), // Headings
                         letterSpacing: 0.5,
                       ),
                       decoration: const InputDecoration(
@@ -243,39 +239,39 @@ class _OtpScreenState extends State<OtpScreen> {
                   );
                 }),
               ),
-              
-              // Spacer to push bottom content
+
               Expanded(
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     SizedBox(height: availableHeight * 0.03),
-                    
-                        // Resend Timer - iPhone style with original colors
-                        GestureDetector(
-                          onTap: _canResend ? _startTimer : null,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
-                            child: Text(
-                              _canResend
-                                  ? "Didn't receive code? Tap to resend"
-                                  : "Resend in 00:${_secondsRemaining.toString().padLeft(2, '0')}",
-                              style: GoogleFonts.inter(
-                                fontSize: keyboardVisible ? 13 : 15,
-                                fontWeight: FontWeight.w500,
-                                color: _canResend 
-                                    ? const Color(0xFFFF6B35) // Original orange
-                                    : const Color(0xFF64748B), // Original gray
-                              ),
-                              textAlign: TextAlign.center,
-                            ),
+
+                    // Resend Timer
+                    GestureDetector(
+                      onTap: _canResend ? _startTimer : null,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            vertical: 8, horizontal: 16),
+                        child: Text(
+                          _canResend
+                              ? "Didn't receive code? Tap to resend"
+                              : "Resend in 00:${_secondsRemaining.toString().padLeft(2, '0')}",
+                          style: GoogleFonts.inter(
+                            fontSize: keyboardVisible ? 13 : 15,
+                            fontWeight: FontWeight.w500,
+                            color: _canResend
+                                ? const Color(0xFF00AE04) // Highlight
+                                : const Color(0xFF666666), // Labels
                           ),
+                          textAlign: TextAlign.center,
                         ),
+                      ),
+                    ),
                   ],
                 ),
               ),
-              
-              // Verify Button - iPhone style with original colors
+
+              // Verify Button
               Container(
                 width: double.infinity,
                 height: keyboardVisible ? 50 : 56,
@@ -283,18 +279,11 @@ class _OtpScreenState extends State<OtpScreen> {
                   bottom: keyboardVisible ? 8 : 16,
                 ),
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(16), // iPhone button radius
-                  gradient: const LinearGradient(
-                    colors: [
-                      Color(0xFFFF6B35), // Original orange
-                      Color(0xFFFF8A50), // Original lighter orange
-                    ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
+                  borderRadius: BorderRadius.circular(16),
+                  color: const Color(0xFF00AE04), // Primary Button
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFFFF6B35).withOpacity(0.25),
+                      color: const Color(0xFF00AE04).withOpacity(0.18),
                       blurRadius: 16,
                       offset: const Offset(0, 6),
                     ),
@@ -317,6 +306,7 @@ class _OtpScreenState extends State<OtpScreen> {
                       fontSize: keyboardVisible ? 16 : 18,
                       fontWeight: FontWeight.w600,
                       letterSpacing: 0.5,
+                      color: Colors.white, // Button text
                     ),
                   ),
                 ),

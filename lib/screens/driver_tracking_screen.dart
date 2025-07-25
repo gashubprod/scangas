@@ -4,6 +4,10 @@ import 'package:geolocator/geolocator.dart';
 import 'package:geocoding/geocoding.dart';
 import 'dart:async';
 import 'dart:math';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'payment_screen.dart'; // Assuming this file exists for navigation
+import 'dart:ui';
 
 class DriverTrackingScreen extends StatefulWidget {
   final Map<String, dynamic>? orderData;
@@ -31,7 +35,7 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
   Timer? _deliveryTimer;
   int _deliveryMinutes = 4;
 
-  String _driverName = "James";
+  String _driverName = "Clifford"; // Default driver name
   double _driverDistance = 1.0;
   String _customerAddress = "Getting location...";
   String _driverAddress = "19 Mogotio Rd, Nairobi";
@@ -44,11 +48,25 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
   double _customerLatitude = -1.2841;
   double _customerLongitude = 36.8155;
 
+  late GoogleMapController _mapController;
+
+  bool _locationLoaded = false;
+
+  BitmapDescriptor? _bikeMarkerIcon;
+
   @override
   void initState() {
     super.initState();
     _setupAnimations();
     _initializeTracking();
+    _loadBikeEmojiMarker();
+  }
+
+  Future<void> _loadBikeEmojiMarker() async {
+    final BitmapDescriptor emojiMarker = await _createBikeEmojiMarker();
+    setState(() {
+      _bikeMarkerIcon = emojiMarker;
+    });
   }
 
   void _setupAnimations() {
@@ -93,18 +111,20 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
     _slideController.forward();
     _fadeController.forward();
 
-    // Auto-transition to map after 2 seconds
-    _transitionTimer = Timer(const Duration(seconds: 2), () {
-      if (mounted) {
-        _transitionToMap();
-      }
-    });
+    // The transition to map will now be triggered only after location is loaded
+    // and after the initial 2-second delay.
   }
 
   void _initializeTracking() {
-    _getCurrentLocation();
+    _getCurrentLocation().then((_) {
+      // Only start the map transition timer after location is loaded
+      _transitionTimer = Timer(const Duration(seconds: 2), () {
+        if (mounted) {
+          _transitionToMap();
+        }
+      });
+    });
     _startDeliveryCountdown();
-    _calculateDriverPosition();
   }
 
   void _transitionToMap() {
@@ -112,6 +132,12 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
       _showMap = true;
     });
     _mapTransitionController.forward();
+    // Start the 10-second timer for payment screen AFTER map transition
+    Future.delayed(const Duration(seconds: 10), () {
+      if (mounted) {
+        _goToPaymentScreen();
+      }
+    });
   }
 
   void _calculateDriverPosition() {
@@ -148,6 +174,7 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
       if (!serviceEnabled) {
         setState(() {
           _customerAddress = "Savanna, Nairobi, Kenya";
+          _locationLoaded = true; // Set to true even if location not enabled
         });
         return;
       }
@@ -158,6 +185,7 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
         if (permission == LocationPermission.denied) {
           setState(() {
             _customerAddress = "Savanna, Nairobi, Kenya";
+            _locationLoaded = true; // Set to true even if permission denied
           });
           return;
         }
@@ -166,6 +194,8 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
       if (permission == LocationPermission.deniedForever) {
         setState(() {
           _customerAddress = "Savanna, Nairobi, Kenya";
+          _locationLoaded =
+              true; // Set to true even if permission denied forever
         });
         return;
       }
@@ -178,13 +208,17 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
       setState(() {
         _customerLatitude = position.latitude;
         _customerLongitude = position.longitude;
+        _locationLoaded = true;
       });
 
       await _convertCoordinatesToAddress(position);
       _calculateDriverPosition();
     } catch (e) {
+      debugPrint('Error getting current location: $e');
       setState(() {
         _customerAddress = "Savanna, Nairobi, Kenya";
+        _locationLoaded =
+            true; // Ensure _locationLoaded is true on error as well
       });
     }
   }
@@ -252,7 +286,7 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
   }
 
   void _startDeliveryCountdown() {
-    _deliveryTimer = Timer.periodic(const Duration(minutes: 1), (timer) {
+    _deliveryTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (mounted) {
         setState(() {
           if (_deliveryMinutes > 1) {
@@ -268,17 +302,65 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
         });
       }
     });
+    // The 10-second delay for payment screen is now handled in _transitionToMap
   }
 
-  void _makeCall() {
-    HapticFeedback.mediumImpact();
-    // Implement call functionality
-    debugPrint('Calling driver: $_driverName');
+  // Replace with the actual driver phone number
+  final String driverPhoneNumber = '+254712345678';
+
+  void _makeCall() async {
+    final Uri url = Uri(scheme: 'tel', path: driverPhoneNumber);
+    if (await canLaunchUrl(url)) {
+      await launchUrl(url);
+    } else {
+      // Using a SnackBar for user feedback instead of alert()
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not launch phone dialer')),
+      );
+    }
   }
 
   void _goBack() {
     HapticFeedback.lightImpact();
     Navigator.pop(context);
+  }
+
+  // Helper function to safely convert dynamic values to double
+  double _safeToDouble(dynamic value, double defaultValue) {
+    if (value == null) return defaultValue;
+    if (value is double) return value;
+    if (value is int) return value.toDouble();
+    if (value is String) {
+      try {
+        return double.parse(value);
+      } catch (e) {
+        return defaultValue;
+      }
+    }
+    return defaultValue;
+  }
+
+  void _goToPaymentScreen() {
+    if (widget.orderData != null) {
+      // Add default delivery fee if not present
+      final Map<String, dynamic> orderData = Map.from(widget.orderData!);
+      if (!orderData.containsKey('deliveryFee')) {
+        orderData['deliveryFee'] = 200.0; // Default delivery fee
+      }
+
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => ConfirmPaymentScreen(
+            cylinderImage:
+                orderData['image'] ?? 'assets/images/gas_cylinder.png',
+            cylinderSize: orderData['weight'] ?? '6kg',
+            price: _safeToDouble(orderData['price'], 1500.0),
+            deliveryFee: _safeToDouble(orderData['deliveryFee'], 200.0),
+          ),
+        ),
+      );
+    }
   }
 
   @override
@@ -294,98 +376,111 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFE8F4FD),
+      backgroundColor: const Color(0xFFEDF4EC),
       body: SafeArea(
-        child: Stack(
-          children: [
-            // Track Order Screen (shows first for 2 seconds)
-            if (!_showMap)
-              SlideTransition(
-                position: _slideAnimation,
-                child: FadeTransition(
-                  opacity: _fadeAnimation,
-                  child: _buildTrackOrderScreen(),
-                ),
-              ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            // Calculate dynamic sizes based on screen constraints
+            final screenHeight = constraints.maxHeight;
+            final screenWidth = constraints.maxWidth;
 
-            // Live Map Screen (shows after transition)
-            if (_showMap)
-              FadeTransition(
-                opacity: _mapOpacityAnimation,
-                child: _buildLiveMapScreen(),
-              ),
-          ],
+            return Stack(
+              children: [
+                // Track Order Screen (shows first)
+                if (!_showMap)
+                  SlideTransition(
+                    position: _slideAnimation,
+                    child: FadeTransition(
+                      opacity: _fadeAnimation,
+                      // Pass constraints to the build method
+                      child: _buildTrackOrderScreen(screenHeight, screenWidth),
+                    ),
+                  ),
+
+                // Live Map Screen (shows after transition and location loaded)
+                if (_showMap)
+                  FadeTransition(
+                    opacity: _mapOpacityAnimation,
+                    // Pass constraints to the build method
+                    child: _buildLiveMapScreen(screenHeight, screenWidth),
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );
   }
 
-  Widget _buildTrackOrderScreen() {
+  Widget _buildTrackOrderScreen(double screenHeight, double screenWidth) {
     return Column(
       children: [
         // Custom App Bar
         Container(
-          height: 60,
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          height: screenHeight * 0.08, // Responsive height
+          padding: EdgeInsets.symmetric(
+              horizontal: screenWidth * 0.05), // Responsive padding
           child: Row(
             children: [
               Container(
-                width: 40,
-                height: 40,
+                width: screenHeight * 0.05, // Responsive size
+                height: screenHeight * 0.05, // Responsive size
                 decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(
+                      screenHeight * 0.025), // Responsive border radius
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black.withOpacity(0.08),
-                      blurRadius: 15,
-                      offset: const Offset(0, 5),
+                      blurRadius: screenHeight * 0.018, // Responsive blur
+                      offset:
+                          Offset(0, screenHeight * 0.006), // Responsive offset
                     ),
                   ],
                 ),
                 child: Material(
                   color: Colors.transparent,
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(20),
+                    borderRadius: BorderRadius.circular(screenHeight * 0.025),
                     onTap: _goBack,
-                    child: const Icon(
+                    child: Icon(
                       Icons.arrow_back_ios_new,
-                      color: Color(0xFF2C3E50),
-                      size: 18,
+                      color: const Color(0xFF333333),
+                      size: screenHeight * 0.022, // Responsive icon size
                     ),
                   ),
                 ),
               ),
-              const Expanded(
+              Expanded(
                 child: Center(
                   child: Text(
                     'Track Order',
                     style: TextStyle(
-                      fontSize: 20,
+                      fontSize: screenHeight * 0.025, // Responsive font size
                       fontWeight: FontWeight.w700,
-                      color: Color(0xFF2C3E50),
+                      color: const Color(0xFF333333),
                     ),
                   ),
                 ),
               ),
               Container(
-                width: 40,
-                height: 40,
+                width: screenHeight * 0.05,
+                height: screenHeight * 0.05,
                 decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(screenHeight * 0.025),
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black.withOpacity(0.08),
-                      blurRadius: 15,
-                      offset: const Offset(0, 5),
+                      blurRadius: screenHeight * 0.018,
+                      offset: Offset(0, screenHeight * 0.006),
                     ),
                   ],
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.content_copy,
-                  color: Color(0xFF2C3E50),
-                  size: 18,
+                  color: const Color(0xFF333333),
+                  size: screenHeight * 0.022,
                 ),
               ),
             ],
@@ -394,127 +489,123 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
 
         Expanded(
           child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisAlignment:
+                MainAxisAlignment.spaceEvenly, // Distribute space evenly
             children: [
-              // Driver Animation Circle (smaller mascot)
+              // Driver Animation Circle
               Container(
-                width: 120,
-                height: 120,
+                width: screenHeight * 0.12,
+                height: screenHeight * 0.12,
                 decoration: BoxDecoration(
                   color: Colors.white.withOpacity(0.9),
                   shape: BoxShape.circle,
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black.withOpacity(0.1),
-                      blurRadius: 30,
-                      offset: const Offset(0, 15),
+                      blurRadius: screenHeight * 0.035,
+                      offset: Offset(0, screenHeight * 0.018),
                     ),
                   ],
                 ),
                 child: Center(
                   child: Container(
-                    width: 60,
-                    height: 60,
+                    width: screenHeight * 0.06,
+                    height: screenHeight * 0.06,
                     decoration: BoxDecoration(
-                      color: const Color(0xFFFF7B2F).withOpacity(0.1),
+                      color: const Color(0xFF00AE04).withOpacity(0.1),
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.motorcycle,
-                      size: 36,
-                      color: Color(0xFFFF7B2F),
+                      size: screenHeight * 0.035,
+                      color: const Color(0xFF00AE04),
                     ),
                   ),
                 ),
               ),
-
-              const SizedBox(height: 40),
 
               // "You" indicator
               Column(
                 children: [
                   Container(
-                    width: 12,
-                    height: 12,
+                    width: screenHeight * 0.015,
+                    height: screenHeight * 0.015,
                     decoration: const BoxDecoration(
-                      color: Color(0xFF2196F3),
+                      color: Color(0xFF00AE04),
                       shape: BoxShape.circle,
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  const Text(
+                  SizedBox(height: screenHeight * 0.01),
+                  Text(
                     'You',
                     style: TextStyle(
-                      fontSize: 16,
+                      fontSize: screenHeight * 0.02,
                       fontWeight: FontWeight.w600,
-                      color: Color(0xFF2C3E50),
+                      color: const Color(0xFF333333),
                     ),
                   ),
                 ],
               ),
 
-              const SizedBox(height: 60),
-
               // Arrival Time
               Text(
                 'Arriving in $_deliveryMinutes min',
-                style: const TextStyle(
-                  fontSize: 28,
+                style: TextStyle(
+                  fontSize: screenHeight * 0.032,
                   fontWeight: FontWeight.w800,
-                  color: Color(0xFF2C3E50),
+                  color: const Color(0xFF333333),
                 ),
               ),
 
-              const SizedBox(height: 40),
-
               // Driver Info Card
               Container(
-                margin: const EdgeInsets.symmetric(horizontal: 20),
-                padding: const EdgeInsets.all(16),
+                margin: EdgeInsets.symmetric(horizontal: screenWidth * 0.05),
+                padding: EdgeInsets.all(screenHeight * 0.018),
                 decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(screenHeight * 0.02),
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black.withOpacity(0.08),
-                      blurRadius: 20,
-                      offset: const Offset(0, 10),
+                      blurRadius: screenHeight * 0.025,
+                      offset: Offset(0, screenHeight * 0.012),
                     ),
                   ],
                 ),
                 child: Row(
                   children: [
                     Container(
-                      width: 40,
-                      height: 40,
+                      width: screenHeight * 0.05,
+                      height: screenHeight * 0.05,
                       decoration: BoxDecoration(
-                        color: const Color(0xFFFF7B2F).withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(20),
+                        color: const Color(0xFF00AE04).withOpacity(0.1),
+                        borderRadius:
+                            BorderRadius.circular(screenHeight * 0.025),
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.person,
-                        color: Color(0xFFFF7B2F),
-                        size: 20,
+                        color: const Color(0xFF00AE04),
+                        size: screenHeight * 0.025,
                       ),
                     ),
-                    const SizedBox(width: 16),
+                    SizedBox(width: screenWidth * 0.04),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             _driverName,
-                            style: const TextStyle(
-                              fontSize: 18,
+                            style: TextStyle(
+                              fontSize: screenHeight * 0.02,
                               fontWeight: FontWeight.w700,
-                              color: Color(0xFF2C3E50),
+                              color: const Color(0xFF333333),
                             ),
                           ),
                           Text(
                             'Driver • ${_driverDistance.toStringAsFixed(1)} km away',
-                            style: const TextStyle(
-                              fontSize: 14,
-                              color: Color(0xFF7F8C8D),
+                            style: TextStyle(
+                              fontSize: screenHeight * 0.016,
+                              color: const Color(0xFF666666),
                             ),
                           ),
                         ],
@@ -523,19 +614,27 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
                     GestureDetector(
                       onTap: _makeCall,
                       child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 8),
+                        padding: EdgeInsets.symmetric(
+                            horizontal: screenWidth * 0.04,
+                            vertical: screenHeight * 0.01),
                         decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFFFF7B2F), Color(0xFFFFA726)],
-                          ),
-                          borderRadius: BorderRadius.circular(20),
+                          color: const Color(0xFF00AE04),
+                          borderRadius:
+                              BorderRadius.circular(screenHeight * 0.025),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFF00AE04).withOpacity(0.18),
+                              blurRadius: screenHeight * 0.01,
+                              offset: Offset(0, screenHeight * 0.0025),
+                            ),
+                          ],
                         ),
-                        child: const Text(
+                        child: Text(
                           'Call',
                           style: TextStyle(
                             color: Colors.white,
                             fontWeight: FontWeight.w600,
+                            fontSize: screenHeight * 0.018,
                           ),
                         ),
                       ),
@@ -544,20 +643,18 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
                 ),
               ),
 
-              const SizedBox(height: 20),
-
               // Location Info Card
               Container(
-                margin: const EdgeInsets.symmetric(horizontal: 20),
-                padding: const EdgeInsets.all(16),
+                margin: EdgeInsets.symmetric(horizontal: screenWidth * 0.05),
+                padding: EdgeInsets.all(screenHeight * 0.018),
                 decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(screenHeight * 0.02),
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black.withOpacity(0.08),
-                      blurRadius: 20,
-                      offset: const Offset(0, 10),
+                      blurRadius: screenHeight * 0.025,
+                      offset: Offset(0, screenHeight * 0.012),
                     ),
                   ],
                 ),
@@ -565,39 +662,39 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
                   children: [
                     Row(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.location_on,
-                          color: Color(0xFF2196F3),
-                          size: 20,
+                          color: const Color(0xFF00AE04),
+                          size: screenHeight * 0.025,
                         ),
-                        const SizedBox(width: 12),
+                        SizedBox(width: screenWidth * 0.03),
                         Expanded(
                           child: Text(
                             'Your address: $_customerAddress',
-                            style: const TextStyle(
-                              fontSize: 14,
+                            style: TextStyle(
+                              fontSize: screenHeight * 0.016,
                               fontWeight: FontWeight.w600,
-                              color: Color(0xFF2C3E50),
+                              color: const Color(0xFF333333),
                             ),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    SizedBox(height: screenHeight * 0.015),
                     Row(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.home_work,
-                          color: Color(0xFFFF7B2F),
-                          size: 20,
+                          color: const Color(0xFF00AE04),
+                          size: screenHeight * 0.025,
                         ),
-                        const SizedBox(width: 12),
+                        SizedBox(width: screenWidth * 0.03),
                         Expanded(
                           child: Text(
                             'Driver address: $_driverAddress',
-                            style: const TextStyle(
-                              fontSize: 14,
-                              color: Color(0xFF7F8C8D),
+                            style: TextStyle(
+                              fontSize: screenHeight * 0.016,
+                              color: const Color(0xFF666666),
                             ),
                           ),
                         ),
@@ -613,72 +710,78 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
     );
   }
 
-  Widget _buildLiveMapScreen() {
+  Widget _buildLiveMapScreen(double screenHeight, double screenWidth) {
+    if (!_locationLoaded) {
+      // If location is not loaded, display the track order screen content
+      // instead of a loading indicator. This ensures a seamless transition.
+      return _buildTrackOrderScreen(screenHeight, screenWidth);
+    }
+
     return Column(
       children: [
         // Custom App Bar
         Container(
-          height: 60,
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          height: screenHeight * 0.08,
+          padding: EdgeInsets.symmetric(horizontal: screenWidth * 0.05),
           child: Row(
             children: [
               Container(
-                width: 40,
-                height: 40,
+                width: screenHeight * 0.05,
+                height: screenHeight * 0.05,
                 decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(screenHeight * 0.025),
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black.withOpacity(0.08),
-                      blurRadius: 15,
-                      offset: const Offset(0, 5),
+                      blurRadius: screenHeight * 0.018,
+                      offset: Offset(0, screenHeight * 0.006),
                     ),
                   ],
                 ),
                 child: Material(
                   color: Colors.transparent,
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(20),
+                    borderRadius: BorderRadius.circular(screenHeight * 0.025),
                     onTap: _goBack,
-                    child: const Icon(
+                    child: Icon(
                       Icons.arrow_back_ios_new,
-                      color: Color(0xFF2C3E50),
-                      size: 18,
+                      color: const Color(0xFF333333),
+                      size: screenHeight * 0.022,
                     ),
                   ),
                 ),
               ),
-              const Expanded(
+              Expanded(
                 child: Center(
                   child: Text(
                     'Live Map',
                     style: TextStyle(
-                      fontSize: 20,
+                      fontSize: screenHeight * 0.025,
                       fontWeight: FontWeight.w700,
-                      color: Color(0xFF2C3E50),
+                      color: const Color(0xFF333333),
                     ),
                   ),
                 ),
               ),
               Container(
-                width: 40,
-                height: 40,
+                width: screenHeight * 0.05,
+                height: screenHeight * 0.05,
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFF7B2F),
-                  borderRadius: BorderRadius.circular(20),
+                  color: const Color(0xFF00AE04),
+                  borderRadius: BorderRadius.circular(screenHeight * 0.025),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFFFF7B2F).withOpacity(0.3),
-                      blurRadius: 15,
-                      offset: const Offset(0, 5),
+                      color: const Color(0xFF00AE04).withOpacity(0.3),
+                      blurRadius: screenHeight * 0.018,
+                      offset: Offset(0, screenHeight * 0.006),
                     ),
                   ],
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.visibility,
                   color: Colors.white,
-                  size: 18,
+                  size: screenHeight * 0.022,
                 ),
               ),
             ],
@@ -687,319 +790,230 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
 
         // Map Container
         Expanded(
+          flex: 3, // Give more space to the map
           child: Container(
-            margin: const EdgeInsets.all(20),
+            margin: EdgeInsets.all(screenWidth * 0.05),
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(screenHeight * 0.025),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withOpacity(0.1),
-                  blurRadius: 20,
-                  offset: const Offset(0, 10),
+                  blurRadius: screenHeight * 0.025,
+                  offset: Offset(0, screenHeight * 0.012),
                 ),
               ],
             ),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(20),
-              child: Stack(
-                children: [
-                  // Mock Map Background
-                  Container(
-                    width: double.infinity,
-                    height: double.infinity,
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          Color(0xFFE8F5E8),
-                          Color(0xFFF0F8F0),
-                        ],
-                      ),
-                    ),
-                    child: CustomPaint(
-                      painter: MapPainter(),
-                    ),
+              borderRadius: BorderRadius.circular(screenHeight * 0.025),
+              child: GoogleMap(
+                initialCameraPosition: CameraPosition(
+                  target: LatLng(_customerLatitude, _customerLongitude),
+                  zoom: 15,
+                ),
+                markers: {
+                  Marker(
+                    markerId: const MarkerId('customer'),
+                    position: LatLng(_customerLatitude, _customerLongitude),
+                    infoWindow: const InfoWindow(title: 'You'),
                   ),
+                  Marker(
+                    markerId: const MarkerId('driver'),
+                    position: LatLng(_driverLatitude, _driverLongitude),
+                    infoWindow: const InfoWindow(title: 'Driver'),
+                    icon: _bikeMarkerIcon ??
+                        BitmapDescriptor.defaultMarkerWithHue(
+                            BitmapDescriptor.hueGreen),
+                  ),
+                },
+                onMapCreated: (controller) {
+                  _mapController = controller;
+                  _mapController.animateCamera(
+                    CameraUpdate.newLatLng(
+                      LatLng(_customerLatitude, _customerLongitude),
+                    ),
+                  );
+                },
+                myLocationEnabled: true,
+                myLocationButtonEnabled: true,
+              ),
+            ),
+          ),
+        ),
 
-                  // Driver Motorcycle Icon (smaller, positioned about 1km away)
-                  Positioned(
-                    top: 60,
-                    left: 60,
-                    child: Container(
-                      width: 30,
-                      height: 30,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFFF7B2F),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.motorcycle,
-                        color: Colors.white,
-                        size: 16,
-                      ),
-                    ),
+        // Bottom Info Section
+        Expanded(
+          flex: 2, // Give less space to the info section
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: screenWidth * 0.05),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                // Arrival Time
+                Text(
+                  'Arriving in $_deliveryMinutes min',
+                  style: TextStyle(
+                    fontSize: screenHeight * 0.032,
+                    fontWeight: FontWeight.w800,
+                    color: const Color(0xFF333333),
                   ),
+                ),
 
-                  // Customer Location (Blue Pin)
-                  Positioned(
-                    bottom: 120,
-                    right: 80,
-                    child: Container(
-                      width: 20,
-                      height: 20,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF2196F3),
-                        shape: BoxShape.circle,
+                // Driver Info Card
+                Container(
+                  padding: EdgeInsets.all(screenHeight * 0.018),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(screenHeight * 0.02),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.08),
+                        blurRadius: screenHeight * 0.025,
+                        offset: Offset(0, screenHeight * 0.012),
                       ),
-                      child: const Icon(
-                        Icons.person,
-                        color: Colors.white,
-                        size: 12,
-                      ),
-                    ),
+                    ],
                   ),
-
-                  // Map Labels
-                  const Positioned(
-                    top: 100,
-                    left: 40,
-                    child: Text(
-                      'Wangige',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF2C3E50),
-                      ),
-                    ),
-                  ),
-                  const Positioned(
-                    bottom: 200,
-                    left: 80,
-                    child: Text(
-                      'Nairobi',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF2C3E50),
-                      ),
-                    ),
-                  ),
-                  const Positioned(
-                    top: 80,
-                    right: 40,
-                    child: Text(
-                      'New NJ\nTown',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w500,
-                        color: Color(0xFF7F8C8D),
-                      ),
-                    ),
-                  ),
-
-                  // Road indicators
-                  Positioned(
-                    top: 120,
-                    left: 20,
-                    child: Container(
-                      padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: Color(0xFF4CAF50),
-                        borderRadius: BorderRadius.all(Radius.circular(4)),
-                      ),
-                      child: const Text(
-                        'A104',
-                        style: TextStyle(
-                          fontSize: 8,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
+                  child: Row(
+                    children: [
+                      Container(
+                        width: screenHeight * 0.05,
+                        height: screenHeight * 0.05,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF00AE04).withOpacity(0.1),
+                          borderRadius:
+                              BorderRadius.circular(screenHeight * 0.025),
+                        ),
+                        child: Icon(
+                          Icons.person,
+                          color: const Color(0xFF00AE04),
+                          size: screenHeight * 0.025,
                         ),
                       ),
-                    ),
+                      SizedBox(width: screenWidth * 0.04),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _driverName,
+                              style: TextStyle(
+                                fontSize: screenHeight * 0.02,
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFF333333),
+                              ),
+                            ),
+                            Text(
+                              'Driver • ${_driverDistance.toStringAsFixed(1)} km away',
+                              style: TextStyle(
+                                fontSize: screenHeight * 0.016,
+                                color: const Color(0xFF666666),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: _makeCall,
+                        child: Container(
+                          padding: EdgeInsets.symmetric(
+                              horizontal: screenWidth * 0.04,
+                              vertical: screenHeight * 0.01),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF00AE04),
+                            borderRadius:
+                                BorderRadius.circular(screenHeight * 0.025),
+                            boxShadow: [
+                              BoxShadow(
+                                color:
+                                    const Color(0xFF00AE04).withOpacity(0.18),
+                                blurRadius: screenHeight * 0.01,
+                                offset: Offset(0, screenHeight * 0.0025),
+                              ),
+                            ],
+                          ),
+                          child: Text(
+                            'Call',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                              fontSize: screenHeight * 0.018,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-
-                  // Google attribution
-                  const Positioned(
-                    bottom: 10,
-                    left: 10,
-                    child: Text(
-                      'Google',
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: Color(0xFF667085),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-
-        // Arrival Time
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Text(
-            'Arriving in $_deliveryMinutes min',
-            style: const TextStyle(
-              fontSize: 28,
-              fontWeight: FontWeight.w800,
-              color: Color(0xFF2C3E50),
-            ),
-          ),
-        ),
-
-        const SizedBox(height: 20),
-
-        // Driver Info Card
-        Container(
-          margin: const EdgeInsets.symmetric(horizontal: 20),
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.08),
-                blurRadius: 20,
-                offset: const Offset(0, 10),
-              ),
-            ],
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFF7B2F).withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(20),
                 ),
-                child: const Icon(
-                  Icons.person,
-                  color: Color(0xFFFF7B2F),
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _driverName,
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF2C3E50),
-                      ),
-                    ),
-                    Text(
-                      'Driver • ${_driverDistance.toStringAsFixed(1)} km away',
-                      style: const TextStyle(
-                        fontSize: 14,
-                        color: Color(0xFF7F8C8D),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              GestureDetector(
-                onTap: _makeCall,
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+
+                // Address Information
+                Container(
+                  padding: EdgeInsets.all(screenHeight * 0.018),
                   decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFFFF7B2F), Color(0xFFFFA726)],
-                    ),
-                    borderRadius: BorderRadius.circular(20),
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(screenHeight * 0.02),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.08),
+                        blurRadius: screenHeight * 0.025,
+                        offset: Offset(0, screenHeight * 0.012),
+                      ),
+                    ],
                   ),
-                  child: const Text(
-                    'Call',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.location_on,
+                            color: const Color(0xFF00AE04),
+                            size: screenHeight * 0.025,
+                          ),
+                          SizedBox(width: screenWidth * 0.03),
+                          Expanded(
+                            child: Text(
+                              'Your address: $_customerAddress',
+                              style: TextStyle(
+                                fontSize: screenHeight * 0.016,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF333333),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: screenHeight * 0.015),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.home_work,
+                            color: const Color(0xFF00AE04),
+                            size: screenHeight * 0.025,
+                          ),
+                          SizedBox(width: screenWidth * 0.03),
+                          Expanded(
+                            child: Text(
+                              'Driver address: $_driverAddress',
+                              style: TextStyle(
+                                fontSize: screenHeight * 0.016,
+                                color: const Color(0xFF666666),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-
-        const SizedBox(height: 20),
-
-        // Address Information
-        Container(
-          margin: const EdgeInsets.symmetric(horizontal: 20),
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.08),
-                blurRadius: 20,
-                offset: const Offset(0, 10),
-              ),
-            ],
-          ),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  const Icon(
-                    Icons.location_on,
-                    color: Color(0xFF2196F3),
-                    size: 20,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Your address: $_customerAddress',
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF2C3E50),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  const Icon(
-                    Icons.home_work,
-                    color: Color(0xFFFF7B2F),
-                    size: 20,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Driver address: $_driverAddress',
-                      style: const TextStyle(
-                        fontSize: 14,
-                        color: Color(0xFF7F8C8D),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 30),
       ],
     );
   }
 }
 
-// Custom painter to draw map-like roads and areas
+// Custom painter to draw map-like roads and areas (kept from original for visual effect)
 class MapPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
@@ -1039,4 +1053,25 @@ class MapPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+// Helper function to create a bike emoji marker for Google Maps
+Future<BitmapDescriptor> _createBikeEmojiMarker() async {
+  final PictureRecorder recorder = PictureRecorder();
+  final Canvas canvas = Canvas(recorder);
+  final TextPainter textPainter = TextPainter(
+    text: const TextSpan(
+      text: '🚲', // Bike emoji
+      style: TextStyle(fontSize: 32),
+    ),
+    textDirection: TextDirection.ltr,
+  );
+  textPainter.layout();
+  textPainter.paint(canvas, Offset.zero);
+  final img = await recorder.endRecording().toImage(
+        textPainter.width.toInt(),
+        textPainter.height.toInt(),
+      );
+  final data = await img.toByteData(format: ImageByteFormat.png);
+  return BitmapDescriptor.fromBytes(data!.buffer.asUint8List());
 }

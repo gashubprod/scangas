@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 class OrderHistoryScreen extends StatefulWidget {
-  const OrderHistoryScreen({super.key});
+  final Map<String, dynamic>? newOrder;
+
+  const OrderHistoryScreen({super.key, this.newOrder});
 
   @override
   State<OrderHistoryScreen> createState() => _OrderHistoryScreenState();
@@ -9,26 +11,39 @@ class OrderHistoryScreen extends StatefulWidget {
 
 class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
   // Sample order data - replace with real data later
-  final List<Map<String, dynamic>> orders = [
-    {
-      'id': 'ORD-001',
-      'brand': 'SanGas',
-      'size': '13kg',
-      'price': 20.0,
-      'date': '2024-01-15',
-      'status': 'Delivered',
-      'location': '123 Main St, Nairobi',
-    },
-    {
-      'id': 'ORD-002',
-      'brand': 'ProGas',
-      'size': '6kg',
-      'price': 15.0,
-      'date': '2024-01-10',
-      'status': 'Delivered',
-      'location': '456 Industrial Area, Nairobi',
-    },
-  ];
+  late List<Map<String, dynamic>> orders;
+
+  @override
+  void initState() {
+    super.initState();
+    
+    // Initialize with sample orders
+    orders = [
+      {
+        'id': 'ORD-001',
+        'brand': 'SanGas',
+        'size': '13kg',
+        'price': 20.0,
+        'date': '2024-01-15',
+        'status': 'Delivered',
+        'location': '123 Main St, Nairobi',
+      },
+      {
+        'id': 'ORD-002',
+        'brand': 'ProGas',
+        'size': '6kg',
+        'price': 15.0,
+        'date': '2024-01-10',
+        'status': 'Delivered',
+        'location': '456 Industrial Area, Nairobi',
+      },
+    ];
+    
+    // Add the new order if provided
+    if (widget.newOrder != null) {
+      orders.insert(0, widget.newOrder!);
+    }
+  }
 
   void _goBack() {
     Navigator.pop(context);

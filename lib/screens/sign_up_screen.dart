@@ -23,16 +23,13 @@ class _SignUpScreenState extends State<SignUpScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       resizeToAvoidBottomInset: true,
-      backgroundColor: const Color(0xFFE8F4FD),
+      backgroundColor: const Color(0xFFEDF4EC), // Updated background
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24.0),
           child: Column(
             children: [
-              // Top spacing
               const SizedBox(height: 40),
-              
-              // Mascot image - responsive size
               Flexible(
                 flex: 3,
                 child: Container(
@@ -46,28 +43,22 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   ),
                 ),
               ),
-              
               const SizedBox(height: 24),
-              
-              // Title
               Text(
                 "Get Started",
                 style: GoogleFonts.poppins(
                   fontSize: 32,
                   fontWeight: FontWeight.bold,
-                  color: const Color(0xFF1E40AF),
+                  color: const Color(0xFF333333), // Headings
                 ),
               ),
-              
               const SizedBox(height: 32),
-              
-              // Input fields section
               Column(
                 children: [
                   // Name input field
                   Container(
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: Colors.white, // Card/Container
                       borderRadius: BorderRadius.circular(25),
                       boxShadow: [
                         BoxShadow(
@@ -82,17 +73,17 @@ class _SignUpScreenState extends State<SignUpScreen> {
                       textCapitalization: TextCapitalization.words,
                       style: GoogleFonts.poppins(
                         fontSize: 16,
-                        color: const Color(0xFF1E40AF),
+                        color: const Color(0xFF333333), // Headings
                       ),
                       decoration: InputDecoration(
                         hintText: "Name",
                         hintStyle: GoogleFonts.poppins(
-                          color: const Color(0xFF9CA3AF),
+                          color: const Color(0xFF666666), // Labels
                           fontSize: 16,
                         ),
                         prefixIcon: const Icon(
                           Icons.person,
-                          color: Color(0xFF1E40AF),
+                          color: Color(0xFF00AE04), // Highlight
                           size: 22,
                         ),
                         filled: true,
@@ -108,7 +99,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(25),
                           borderSide: const BorderSide(
-                            color: Color(0xFF1E40AF),
+                            color: Color(0xFF00AE04), // Highlight
                             width: 2,
                           ),
                         ),
@@ -123,7 +114,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   // Phone number input field
                   Container(
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: Colors.white, // Card/Container
                       borderRadius: BorderRadius.circular(25),
                       boxShadow: [
                         BoxShadow(
@@ -138,17 +129,17 @@ class _SignUpScreenState extends State<SignUpScreen> {
                       keyboardType: TextInputType.phone,
                       style: GoogleFonts.poppins(
                         fontSize: 16,
-                        color: const Color(0xFF1E40AF),
+                        color: const Color(0xFF333333), // Headings
                       ),
                       decoration: InputDecoration(
                         hintText: "Phone Number",
                         hintStyle: GoogleFonts.poppins(
-                          color: const Color(0xFF9CA3AF),
+                          color: const Color(0xFF666666), // Labels
                           fontSize: 16,
                         ),
                         prefixIcon: const Icon(
                           Icons.phone,
-                          color: Color(0xFF1E40AF),
+                          color: Color(0xFF00AE04), // Highlight
                           size: 22,
                         ),
                         filled: true,
@@ -164,7 +155,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(25),
                           borderSide: const BorderSide(
-                            color: Color(0xFF1E40AF),
+                            color: Color(0xFF00AE04), // Highlight
                             width: 2,
                           ),
                         ),
@@ -177,41 +168,28 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   ),
                 ],
               ),
-              
-              // Spacer to push bottom content down
               const Spacer(),
-              
-              // Bottom section with terms and button
               Column(
                 children: [
-                  // Terms and conditions text
                   Text(
                     "By hitting Continue, you agree with our terms\nand conditions.",
                     textAlign: TextAlign.center,
                     style: GoogleFonts.poppins(
                       fontSize: 14,
-                      color: const Color(0xFF6B7280),
+                      color: const Color(0xFF666666), // Labels
                       height: 1.4,
                     ),
                   ),
                   const SizedBox(height: 20),
-                  // Continue button
                   Container(
                     width: double.infinity,
                     height: 56,
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(28),
-                      gradient: const LinearGradient(
-                        colors: [
-                          Color(0xFFFF6B35),
-                          Color(0xFFFF8A50),
-                        ],
-                        begin: Alignment.centerLeft,
-                        end: Alignment.centerRight,
-                      ),
+                      color: const Color(0xFF00AE04), // Primary Button
                       boxShadow: [
                         BoxShadow(
-                          color: const Color(0xFFFF6B35).withOpacity(0.3),
+                          color: const Color(0xFF00AE04).withOpacity(0.18),
                           blurRadius: 12,
                           offset: const Offset(0, 4),
                         ),
@@ -240,7 +218,6 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   ),
                 ],
               ),
-              
               const SizedBox(height: 24),
             ],
           ),

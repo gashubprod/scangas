@@ -3,6 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:vibration/vibration.dart';
 import 'dart:async';
+import 'fresh_order_screen.dart';
+import 'order_history_screen.dart';
+import 'package:geolocator/geolocator.dart';
 
 // Import ConfirmOrderScreen from its own file
 import 'confirm_order_screen.dart';
@@ -31,6 +34,7 @@ class _ScanScreenState extends State<ScanScreen> {
   @override
   void initState() {
     super.initState();
+    _checkAndRequestLocation();
     Timer(const Duration(seconds: 4), () {
       if (mounted) {
         setState(() {
@@ -39,6 +43,149 @@ class _ScanScreenState extends State<ScanScreen> {
         _startScanFailTimer();
       }
     });
+  }
+
+  Future<void> _checkAndRequestLocation() async {
+    bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    if (!serviceEnabled) {
+      await _showLocationDialog();
+      // Do NOT show again after returning from settings
+      return;
+    }
+
+    LocationPermission permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied ||
+        permission == LocationPermission.deniedForever) {
+      permission = await Geolocator.requestPermission();
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        await _showPermissionDialog();
+        return;
+      }
+    }
+
+    // Optionally, get the user's location here
+    if (serviceEnabled &&
+        (permission == LocationPermission.whileInUse ||
+            permission == LocationPermission.always)) {
+      try {
+        await Geolocator.getCurrentPosition(
+            desiredAccuracy: LocationAccuracy.high);
+      } catch (e) {
+        debugPrint('Failed to get location: $e');
+      }
+    }
+  }
+
+  Future<void> _showLocationDialog() async {
+    await showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+        ),
+        backgroundColor: const Color(0xFFFFE0B2), // Darker orange background
+        title: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: const Color(0xFFF57C00), // Darker orange
+                borderRadius: BorderRadius.circular(12),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFFF57C00).withOpacity(0.18),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: const Icon(
+                Icons.location_on,
+                color: Colors.white,
+                size: 22,
+              ),
+            ),
+            const SizedBox(width: 12),
+            const Text(
+              'Location Required',
+              style: TextStyle(
+                color: Color(0xFF333333),
+                fontWeight: FontWeight.w800,
+                fontSize: 18,
+                letterSpacing: -0.3,
+              ),
+            ),
+          ],
+        ),
+        content: const Text(
+          'Please enable location services to continue using ScanGas.',
+          style: TextStyle(
+            color: Color(0xFFF57C00), // Darker orange for highlight
+            fontWeight: FontWeight.w600,
+            fontSize: 15,
+            letterSpacing: -0.2,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              await Geolocator.openLocationSettings();
+              Navigator.of(context).pop();
+              // After returning, re-check location status and hide message if enabled
+              Future.delayed(const Duration(milliseconds: 500), () async {
+                bool serviceEnabled =
+                    await Geolocator.isLocationServiceEnabled();
+                if (serviceEnabled && mounted) {
+                  setState(() {
+                    _showMessage = false;
+                  });
+                }
+              });
+            },
+            style: TextButton.styleFrom(
+              foregroundColor: Colors.white,
+              backgroundColor: const Color(0xFFF57C00), // Darker orange button
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+            ),
+            child: const Text(
+              'Open Settings',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 15,
+                letterSpacing: 0.2,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showPermissionDialog() async {
+    await showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text('Permission Required'),
+        content: const Text(
+            'ScanGas needs location permission to continue. Please allow location access.'),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              await Geolocator.openAppSettings();
+              Navigator.of(context).pop();
+            },
+            child: const Text('Open App Settings'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -199,46 +346,32 @@ class _ScanScreenState extends State<ScanScreen> {
     }
   }
 
-  void _navigateToConfirmOrderAlternative(String qrCode) {
+  void _navigateToFreshOrder() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (context) => const PlaceFreshOrderScreen()),
+    );
+  }
+
+  void _navigateToOrderHistory() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (context) => const OrderHistoryScreen()),
+    );
+  }
+
+  void _goBack() {
+    Navigator.pop(context);
+  }
+
+  void _toggleTorch() async {
     try {
-      debugPrint('=== ALTERNATIVE NAVIGATION DEBUG ===');
-      debugPrint('Navigating to confirm order with QR: "$qrCode"');
-      debugPrint('QR code length: ${qrCode.length}');
-
-      if (qrCode.isEmpty) {
-        debugPrint('QR code is empty, cannot navigate');
-        if (mounted) {
-          _resetScanning();
-          _showErrorMessage('Invalid QR code. Please try again.');
-        }
-        return;
-      }
-
-      _processingTimer?.cancel();
-
-      Navigator.pushNamed(
-        context,
-        '/confirm_order',
-        arguments: qrCode,
-      ).then((result) {
-        debugPrint('Named route navigation completed successfully');
-        if (mounted) {
-          _resetScanning();
-        }
-      }).catchError((error) {
-        debugPrint('Named route navigation error: $error');
-        if (mounted) {
-          _resetScanning();
-          _showErrorMessage('Failed to proceed. Please try again.');
-        }
-        return null;
+      await cameraController.toggleTorch();
+      setState(() {
+        _isTorchOn = !_isTorchOn;
       });
     } catch (e) {
-      debugPrint('Named route navigation exception: $e');
-      if (mounted) {
-        _resetScanning();
-        _showErrorMessage('Failed to proceed. Please try again.');
-      }
+      debugPrint('Torch toggle failed: $e');
     }
   }
 
@@ -287,33 +420,10 @@ class _ScanScreenState extends State<ScanScreen> {
     _startScanFailTimer();
   }
 
-  void _navigateToFreshOrder() {
-    Navigator.pushNamed(context, '/fresh_order');
-  }
-
-  void _navigateToOrderHistory() {
-    Navigator.pushNamed(context, '/order_history');
-  }
-
-  void _goBack() {
-    Navigator.pop(context);
-  }
-
-  void _toggleTorch() async {
-    try {
-      await cameraController.toggleTorch();
-      setState(() {
-        _isTorchOn = !_isTorchOn;
-      });
-    } catch (e) {
-      debugPrint('Torch toggle failed: $e');
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFE8F4FD),
+      backgroundColor: const Color(0xFFEDF4EC), // Updated background
       extendBodyBehindAppBar: true,
       body: SafeArea(
         child: LayoutBuilder(
@@ -352,7 +462,7 @@ class _ScanScreenState extends State<ScanScreen> {
                         width: 40,
                         height: 40,
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: Colors.white, // Card/Container
                           borderRadius: BorderRadius.circular(20),
                           boxShadow: [
                             BoxShadow(
@@ -369,7 +479,7 @@ class _ScanScreenState extends State<ScanScreen> {
                             onTap: _goBack,
                             child: const Icon(
                               Icons.arrow_back_ios_new,
-                              color: Color(0xFF2C3E50),
+                              color: Color(0xFF333333), // Headings
                               size: 18,
                             ),
                           ),
@@ -410,7 +520,8 @@ class _ScanScreenState extends State<ScanScreen> {
                               width: gassySize,
                               height: gassySize,
                               decoration: BoxDecoration(
-                                color: const Color(0xFFFF7B2F).withOpacity(0.3),
+                                color: const Color(0xFF00AE04)
+                                    .withOpacity(0.3), // Highlight
                                 shape: BoxShape.circle,
                               ),
                               child: Icon(
@@ -429,7 +540,7 @@ class _ScanScreenState extends State<ScanScreen> {
                               ? Text(
                                   _gassyMessage,
                                   style: TextStyle(
-                                    color: const Color(0xFF2C3E50),
+                                    color: const Color(0xFF333333), // Headings
                                     fontSize: isSmallScreen ? 14 : 16,
                                     fontWeight: FontWeight.w600,
                                     height: 1.4,
@@ -453,12 +564,12 @@ class _ScanScreenState extends State<ScanScreen> {
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(24),
                     border: Border.all(
-                      color: const Color(0xFFFF7B2F),
+                      color: const Color(0xFF00AE04), // Highlight
                       width: 4,
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: const Color(0xFFFF7B2F).withOpacity(0.2),
+                        color: const Color(0xFF00AE04).withOpacity(0.18),
                         blurRadius: 30,
                         offset: const Offset(0, 15),
                         spreadRadius: 2,
@@ -507,7 +618,7 @@ class _ScanScreenState extends State<ScanScreen> {
                                       ? Icons.flashlight_on
                                       : Icons.flashlight_off,
                                   color: _isTorchOn
-                                      ? const Color(0xFFFF7B2F)
+                                      ? const Color(0xFF00AE04) // Highlight
                                       : Colors.white,
                                   size: 24,
                                 ),
@@ -533,7 +644,7 @@ class _ScanScreenState extends State<ScanScreen> {
                                       child: CircularProgressIndicator(
                                         valueColor:
                                             AlwaysStoppedAnimation<Color>(
-                                          Color(0xFFFF7B2F),
+                                          Color(0xFF00AE04), // Highlight
                                         ),
                                         strokeWidth: 4,
                                       ),
@@ -569,15 +680,12 @@ class _ScanScreenState extends State<ScanScreen> {
                         child: Container(
                           height: bottomButtonHeight,
                           decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFFFF7B2F), Color(0xFFFFA726)],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
+                            color: Colors.white, // Card/Container
                             borderRadius: BorderRadius.circular(18),
                             boxShadow: [
                               BoxShadow(
-                                color: const Color(0xFF4A90E2).withOpacity(0.4),
+                                color:
+                                    const Color(0xFF00AE04).withOpacity(0.10),
                                 blurRadius: 20,
                                 offset: const Offset(0, 8),
                               ),
@@ -586,7 +694,8 @@ class _ScanScreenState extends State<ScanScreen> {
                           child: ElevatedButton(
                             onPressed: _navigateToFreshOrder,
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.transparent,
+                              backgroundColor:
+                                  const Color(0xFF00AE04), // Primary Button
                               shadowColor: Colors.transparent,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(18),
@@ -609,15 +718,12 @@ class _ScanScreenState extends State<ScanScreen> {
                         child: Container(
                           height: bottomButtonHeight,
                           decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFFFF7B2F), Color(0xFFFFA726)],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
+                            color: Colors.white, // Card/Container
                             borderRadius: BorderRadius.circular(18),
                             boxShadow: [
                               BoxShadow(
-                                color: const Color(0xFF4A90E2).withOpacity(0.4),
+                                color:
+                                    const Color(0xFF00AE04).withOpacity(0.10),
                                 blurRadius: 20,
                                 offset: const Offset(0, 8),
                               ),
@@ -626,7 +732,8 @@ class _ScanScreenState extends State<ScanScreen> {
                           child: ElevatedButton(
                             onPressed: _navigateToOrderHistory,
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.transparent,
+                              backgroundColor:
+                                  const Color(0xFF00AE04), // Primary Button
                               shadowColor: Colors.transparent,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(18),
@@ -670,7 +777,7 @@ class ScanOverlay extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: Colors.white.withOpacity(0.5),
+          color: const Color(0xFF00AE04).withOpacity(0.5), // Highlight
           width: 2,
         ),
       ),
@@ -690,21 +797,21 @@ class ScanOverlay extends StatelessWidget {
                   borderRadius: BorderRadius.circular(4),
                   border: Border(
                     top: index < 2
-                        ? const BorderSide(color: Color(0xFFFF7B2F), width: 3)
+                        ? const BorderSide(color: Color(0xFF00AE04), width: 3)
                         : BorderSide.none,
                     bottom: index >= 2
-                        ? const BorderSide(color: Color(0xFFFF7B2F), width: 3)
+                        ? const BorderSide(color: Color(0xFF00AE04), width: 3)
                         : BorderSide.none,
                     left: index % 2 == 0
-                        ? const BorderSide(color: Color(0xFFFF7B2F), width: 3)
+                        ? const BorderSide(color: Color(0xFF00AE04), width: 3)
                         : BorderSide.none,
                     right: index % 2 == 1
-                        ? const BorderSide(color: Color(0xFFFF7B2F), width: 3)
+                        ? const BorderSide(color: Color(0xFF00AE04), width: 3)
                         : BorderSide.none,
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFFFF7B2F).withOpacity(0.3),
+                      color: const Color(0xFF00AE04).withOpacity(0.18),
                       blurRadius: 6,
                       spreadRadius: 1,
                     ),
@@ -775,15 +882,15 @@ class _ScanningLineState extends State<_ScanningLine>
               gradient: const LinearGradient(
                 colors: [
                   Colors.transparent,
-                  Color(0xFFFF7B2F),
-                  Color(0xFFFF7B2F),
+                  Color(0xFF00AE04), // Highlight
+                  Color(0xFF00AE04), // Highlight
                   Colors.transparent,
                 ],
                 stops: [0.0, 0.3, 0.7, 1.0],
               ),
               boxShadow: [
                 BoxShadow(
-                  color: const Color(0xFFFF7B2F).withOpacity(0.5),
+                  color: const Color(0xFF00AE04).withOpacity(0.5),
                   blurRadius: 6,
                   spreadRadius: 1,
                 ),

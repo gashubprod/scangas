@@ -598,12 +598,11 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
   void _confirmOrder() {
     HapticFeedback.mediumImpact();
     debugPrint('Confirming order with QR: ${widget.qrCode}');
-    // Directly navigate to DriverTrackingScreen, no popup
-    Navigator.pushReplacement(
+    Navigator.push(
       context,
       MaterialPageRoute(
         builder: (context) => DriverTrackingScreen(
-          orderData: _productData, // Pass order data if needed
+          orderData: _productData, // Pass the order data map
         ),
       ),
     );
@@ -630,11 +629,11 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
 
     return Scaffold(
       resizeToAvoidBottomInset: true,
-      backgroundColor: const Color(0xFFE8F4FD),
+      backgroundColor: const Color(0xFFEDF4EC), // Updated background
       body: SafeArea(
         child: Column(
           children: [
-            // Custom App Bar - Fixed height
+            // Custom App Bar
             Container(
               height: 60,
               padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -661,7 +660,7 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
                         onTap: _goBack,
                         child: const Icon(
                           Icons.arrow_back_ios_new,
-                          color: Color(0xFF2C3E50),
+                          color: Color(0xFF333333), // Headings
                           size: 18,
                         ),
                       ),
@@ -674,7 +673,7 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
                         style: TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.w700,
-                          color: Color(0xFF2C3E50),
+                          color: Color(0xFF333333), // Headings
                         ),
                       ),
                     ),
@@ -684,7 +683,7 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
               ),
             ),
 
-            // Content - Scrollable to handle keyboard
+            // Content
             Expanded(
               child: _isLoading
                   ? Center(
@@ -708,7 +707,7 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
                             child: const Center(
                               child: CircularProgressIndicator(
                                 valueColor: AlwaysStoppedAnimation<Color>(
-                                  Color(0xFFFF7B2F),
+                                  Color(0xFF00AE04), // Highlight
                                 ),
                                 strokeWidth: 3,
                               ),
@@ -720,7 +719,7 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w600,
-                              color: Color(0xFF2C3E50),
+                              color: Color(0xFF333333), // Headings
                             ),
                           ),
                         ],
@@ -759,16 +758,15 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
                                     const EdgeInsets.symmetric(horizontal: 20),
                                 child: ConstrainedBox(
                                   constraints: BoxConstraints(
-                                    minHeight: screenHeight -
-                                        140 -
-                                        keyboardHeight, // Account for appbar and padding
+                                    minHeight:
+                                        screenHeight - 140 - keyboardHeight,
                                   ),
                                   child: IntrinsicHeight(
                                     child: Column(
                                       children: [
                                         const SizedBox(height: 16),
 
-                                        // Product Card - Adaptive height
+                                        // Product Card
                                         Container(
                                           width: double.infinity,
                                           decoration: BoxDecoration(
@@ -783,7 +781,7 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
                                                 offset: const Offset(0, 15),
                                               ),
                                               BoxShadow(
-                                                color: const Color(0xFFFF7B2F)
+                                                color: const Color(0xFF00AE04)
                                                     .withOpacity(0.1),
                                                 blurRadius: 40,
                                                 offset: const Offset(0, 20),
@@ -796,7 +794,7 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
                                             child: Column(
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
-                                                // Product Image - Adaptive size
+                                                // Product Image
                                                 Container(
                                                   width: isKeyboardVisible
                                                       ? 80
@@ -806,13 +804,13 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
                                                       : 120,
                                                   decoration: BoxDecoration(
                                                     color:
-                                                        const Color(0xFFE8F4FD),
+                                                        const Color(0xFFEDF4EC),
                                                     borderRadius:
                                                         BorderRadius.circular(
                                                             16),
                                                     border: Border.all(
                                                       color: const Color(
-                                                              0xFFFF7B2F)
+                                                              0xFF00AE04)
                                                           .withOpacity(0.2),
                                                       width: 2,
                                                     ),
@@ -830,7 +828,7 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
                                                           decoration:
                                                               BoxDecoration(
                                                             color: const Color(
-                                                                    0xFFFF7B2F)
+                                                                    0xFF00AE04)
                                                                 .withOpacity(
                                                                     0.1),
                                                             borderRadius:
@@ -845,7 +843,7 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
                                                                     ? 40
                                                                     : 60,
                                                             color: const Color(
-                                                                0xFFFF7B2F),
+                                                                0xFF00AE04), // Highlight
                                                           ),
                                                         );
                                                       },
@@ -858,7 +856,7 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
                                                         ? 8
                                                         : 16),
 
-                                                // Product Details - Adaptive font sizes
+                                                // Product Details
                                                 Text(
                                                   _productData?['weight'] ??
                                                       '6kg',
@@ -867,8 +865,8 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
                                                         ? 24
                                                         : 32,
                                                     fontWeight: FontWeight.w900,
-                                                    color:
-                                                        const Color(0xFF2C3E50),
+                                                    color: const Color(
+                                                        0xFF333333), // Headings
                                                   ),
                                                 ),
 
@@ -879,8 +877,8 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
                                                         ? 18
                                                         : 24,
                                                     fontWeight: FontWeight.w800,
-                                                    color:
-                                                        const Color(0xFF2C3E50),
+                                                    color: const Color(
+                                                        0xFF00AE04), // Price/Highlight
                                                   ),
                                                 ),
 
@@ -894,8 +892,8 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
                                                         ? 14
                                                         : 18,
                                                     fontWeight: FontWeight.w600,
-                                                    color:
-                                                        const Color(0xFF7F8C8D),
+                                                    color: const Color(
+                                                        0xFF666666), // Labels
                                                   ),
                                                 ),
 
@@ -904,7 +902,7 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
                                                         ? 6
                                                         : 12),
 
-                                                // Free Delivery Badge - Smaller when keyboard is visible
+                                                // Free Delivery Badge
                                                 Container(
                                                   padding: EdgeInsets.symmetric(
                                                     horizontal:
@@ -916,23 +914,15 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
                                                         : 6,
                                                   ),
                                                   decoration: BoxDecoration(
-                                                    gradient:
-                                                        const LinearGradient(
-                                                      colors: [
-                                                        Color(0xFF27AE60),
-                                                        Color(0xFF2ECC71)
-                                                      ],
-                                                      begin: Alignment.topLeft,
-                                                      end:
-                                                          Alignment.bottomRight,
-                                                    ),
+                                                    color:
+                                                        const Color(0xFF00AE04),
                                                     borderRadius:
                                                         BorderRadius.circular(
                                                             16),
                                                     boxShadow: [
                                                       BoxShadow(
                                                         color: const Color(
-                                                                0xFF27AE60)
+                                                                0xFF00AE04)
                                                             .withOpacity(0.3),
                                                         blurRadius: 12,
                                                         offset:
@@ -975,7 +965,7 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
 
                                         const SizedBox(height: 12),
 
-                                        // Location Card - Compact
+                                        // Location Card
                                         Container(
                                           width: double.infinity,
                                           padding: EdgeInsets.all(
@@ -1001,15 +991,15 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
                                                 height:
                                                     isKeyboardVisible ? 32 : 40,
                                                 decoration: BoxDecoration(
-                                                  color: const Color(0xFFFF7B2F)
+                                                  color: const Color(0xFF00AE04)
                                                       .withOpacity(0.1),
                                                   borderRadius:
                                                       BorderRadius.circular(10),
                                                 ),
                                                 child: Icon(
                                                   Icons.location_on,
-                                                  color:
-                                                      const Color(0xFFFF7B2F),
+                                                  color: const Color(
+                                                      0xFF00AE04), // Highlight
                                                   size: isKeyboardVisible
                                                       ? 16
                                                       : 20,
@@ -1025,8 +1015,8 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
                                                         ? 12
                                                         : 14,
                                                     fontWeight: FontWeight.w600,
-                                                    color:
-                                                        const Color(0xFF2C3E50),
+                                                    color: const Color(
+                                                        0xFF333333), // Headings
                                                   ),
                                                 ),
                                               ),
@@ -1036,7 +1026,7 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
 
                                         const SizedBox(height: 12),
 
-                                        // Note Input - Compact
+                                        // Note Input
                                         Container(
                                           height: isKeyboardVisible ? 40 : 50,
                                           decoration: BoxDecoration(
@@ -1058,8 +1048,8 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
                                             decoration: InputDecoration(
                                               hintText: 'Add a note (optional)',
                                               hintStyle: TextStyle(
-                                                color: const Color(0xFF7F8C8D)
-                                                    .withOpacity(0.7),
+                                                color: const Color(0xFF666666)
+                                                    .withOpacity(0.7), // Labels
                                                 fontSize:
                                                     isKeyboardVisible ? 12 : 14,
                                               ),
@@ -1080,14 +1070,15 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
                                             style: TextStyle(
                                               fontSize:
                                                   isKeyboardVisible ? 12 : 14,
-                                              color: const Color(0xFF2C3E50),
+                                              color: const Color(
+                                                  0xFF333333), // Headings
                                             ),
                                           ),
                                         ),
 
                                         const SizedBox(height: 16),
 
-                                        // Action Buttons - Compact
+                                        // Action Buttons
                                         Column(
                                           children: [
                                             Container(
@@ -1095,20 +1086,14 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
                                               height:
                                                   isKeyboardVisible ? 44 : 52,
                                               decoration: BoxDecoration(
-                                                gradient: const LinearGradient(
-                                                  colors: [
-                                                    Color(0xFFFF7B2F),
-                                                    Color(0xFFFFA726)
-                                                  ],
-                                                  begin: Alignment.topLeft,
-                                                  end: Alignment.bottomRight,
-                                                ),
+                                                color: const Color(
+                                                    0xFF00AE04), // Primary Button
                                                 borderRadius:
                                                     BorderRadius.circular(24),
                                                 boxShadow: [
                                                   BoxShadow(
                                                     color:
-                                                        const Color(0xFFFF7B2F)
+                                                        const Color(0xFF00AE04)
                                                             .withOpacity(0.4),
                                                     blurRadius: 20,
                                                     offset: const Offset(0, 10),
@@ -1151,8 +1136,8 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
                                                 borderRadius:
                                                     BorderRadius.circular(24),
                                                 border: Border.all(
-                                                  color:
-                                                      const Color(0xFFFF7B2F),
+                                                  color: const Color(
+                                                      0xFF00AE04), // Highlight
                                                   width: 2,
                                                 ),
                                                 boxShadow: [
@@ -1180,8 +1165,8 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
                                                 child: Text(
                                                   'Cancel',
                                                   style: TextStyle(
-                                                    color:
-                                                        const Color(0xFFFF7B2F),
+                                                    color: const Color(
+                                                        0xFF00AE04), // Highlight
                                                     fontSize: isKeyboardVisible
                                                         ? 16
                                                         : 18,
@@ -1194,7 +1179,6 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
                                           ],
                                         ),
 
-                                        // Add some bottom padding to ensure content is not cut off
                                         SizedBox(
                                             height: isKeyboardVisible ? 8 : 16),
                                       ],

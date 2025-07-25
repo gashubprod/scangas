@@ -30,10 +30,15 @@ class ScanGasApp extends StatelessWidget {
       routes: {
         '/signup': (context) => const SignUpScreen(),
         '/otp': (context) => const OtpScreen(),
-        '/scan': (context) => const ScanScreen(), 
+        '/scan': (context) => const ScanScreen(),
         '/confirm_order': (context) => const confirm_order.ConfirmOrderScreen(),
         '/track': (context) => const DriverTrackingScreen(),
-        '/payment': (context) => const PaymentScreen(),
+        '/payment': (context) => const ConfirmPaymentScreen(
+              cylinderImage: '', // TODO: Provide actual cylinder image URL/path
+              cylinderSize: '',  // TODO: Provide actual cylinder size
+              price: 0.0,        // TODO: Provide actual price
+              deliveryFee: 0.0,  // TODO: Provide actual delivery fee
+            ),
         '/receipt': (context) => ReceiptScreen(
               gasType: '', // TODO: Provide actual gas type
               gasWeight: '0.0', // TODO: Provide actual gas weight as String
@@ -44,7 +49,6 @@ class ScanGasApp extends StatelessWidget {
               orderDate: DateTime.now(), // TODO: Provide actual order date
             ),
         '/order-history': (context) => const OrderHistoryScreen(),
-        
       },
     );
   }
