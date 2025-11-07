@@ -1,14 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
-import 'package:vibration/vibration.dart';
-import 'dart:async';
+
+// Core imports
+import '../core/constants/app_constants.dart';
+import '../core/theme/app_colors.dart';
+import '../core/theme/app_typography.dart';
+import '../core/utils/error_handler.dart';
+import '../core/utils/responsive_helper.dart';
+import '../core/services/auth_service.dart';
+import '../core/services/api_service.dart';
+import '../core/services/order_service.dart';
+
+// Widget imports
+import '../core/widgets/mascot_widget.dart';
+import '../core/widgets/premium_button.dart';
+import '../core/widgets/premium_container.dart';
+
+// Screen imports
 import 'fresh_order_screen.dart';
 import 'order_history_screen.dart';
-import 'package:geolocator/geolocator.dart';
-
-// Import ConfirmOrderScreen from its own file
-import 'confirm_order_screen.dart';
 
 class ScanScreen extends StatefulWidget {
   const ScanScreen({super.key});
@@ -17,336 +27,129 @@ class ScanScreen extends StatefulWidget {
   State<ScanScreen> createState() => _ScanScreenState();
 }
 
-class _ScanScreenState extends State<ScanScreen> {
-  MobileScannerController cameraController = MobileScannerController(
-    formats: [BarcodeFormat.qrCode],
-  );
-  bool _isScanning = true;
-  bool _isProcessing = false;
-  bool _isTorchOn = false;
-  Timer? _scanFailTimer;
-  Timer? _processingTimer;
-  String _gassyMessage =
-      '👋 Hi, I am Gassy!\nShow me the QR I\'ll handle the Gas 😎';
-  bool _showMessage = true;
-  bool _showWelcomeMessage = true;
+class _ScanScreenState extends State<ScanScreen> 
+    with TickerProviderStateMixin {
+  late AnimationController _fadeController;
+  late AnimationController _scaleController;
+  late Animation<double> _fadeAnimation;
+  late Animation<double> _scaleAnimation;
+
+  int _selectedTabIndex = 0;
+  String? _userName;
+  List<Map<String, dynamic>> _orderHistory = [];
+  bool _isLoadingOrders = false;
+  int _mascotTapCount = 0;
+  
+  final AuthService _authService = AuthService();
+  final OrderService _orderService = OrderService();
 
   @override
   void initState() {
     super.initState();
-    _checkAndRequestLocation();
-    Timer(const Duration(seconds: 4), () {
-      if (mounted) {
-        setState(() {
-          _showWelcomeMessage = false;
-        });
-        _startScanFailTimer();
-      }
-    });
+    _initializeAnimations();
+    _loadUserData();
+    _loadOrderHistory();
   }
 
-  Future<void> _checkAndRequestLocation() async {
-    bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
-    if (!serviceEnabled) {
-      await _showLocationDialog();
-      // Do NOT show again after returning from settings
-      return;
-    }
-
-    LocationPermission permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied ||
-        permission == LocationPermission.deniedForever) {
-      permission = await Geolocator.requestPermission();
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        await _showPermissionDialog();
-        return;
-      }
-    }
-
-    // Optionally, get the user's location here
-    if (serviceEnabled &&
-        (permission == LocationPermission.whileInUse ||
-            permission == LocationPermission.always)) {
-      try {
-        await Geolocator.getCurrentPosition(
-            desiredAccuracy: LocationAccuracy.high);
-      } catch (e) {
-        debugPrint('Failed to get location: $e');
-      }
-    }
-  }
-
-  Future<void> _showLocationDialog() async {
-    await showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-        ),
-        backgroundColor: const Color(0xFFFFE0B2), // Darker orange background
-        title: Row(
-          children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: const Color(0xFFF57C00), // Darker orange
-                borderRadius: BorderRadius.circular(12),
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFFF57C00).withOpacity(0.18),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: const Icon(
-                Icons.location_on,
-                color: Colors.white,
-                size: 22,
-              ),
-            ),
-            const SizedBox(width: 12),
-            const Text(
-              'Location Required',
-              style: TextStyle(
-                color: Color(0xFF333333),
-                fontWeight: FontWeight.w800,
-                fontSize: 18,
-                letterSpacing: -0.3,
-              ),
-            ),
-          ],
-        ),
-        content: const Text(
-          'Please enable location services to continue using ScanGas.',
-          style: TextStyle(
-            color: Color(0xFFF57C00), // Darker orange for highlight
-            fontWeight: FontWeight.w600,
-            fontSize: 15,
-            letterSpacing: -0.2,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () async {
-              await Geolocator.openLocationSettings();
-              Navigator.of(context).pop();
-              // After returning, re-check location status and hide message if enabled
-              Future.delayed(const Duration(milliseconds: 500), () async {
-                bool serviceEnabled =
-                    await Geolocator.isLocationServiceEnabled();
-                if (serviceEnabled && mounted) {
-                  setState(() {
-                    _showMessage = false;
-                  });
-                }
-              });
-            },
-            style: TextButton.styleFrom(
-              foregroundColor: Colors.white,
-              backgroundColor: const Color(0xFFF57C00), // Darker orange button
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-            ),
-            child: const Text(
-              'Open Settings',
-              style: TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 15,
-                letterSpacing: 0.2,
-              ),
-            ),
-          ),
-        ],
-      ),
+  void _initializeAnimations() {
+    _fadeController = AnimationController(
+      duration: AppConstants.longAnimationDuration,
+      vsync: this,
     );
-  }
-
-  Future<void> _showPermissionDialog() async {
-    await showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        title: const Text('Permission Required'),
-        content: const Text(
-            'ScanGas needs location permission to continue. Please allow location access.'),
-        actions: [
-          TextButton(
-            onPressed: () async {
-              await Geolocator.openAppSettings();
-              Navigator.of(context).pop();
-            },
-            child: const Text('Open App Settings'),
-          ),
-        ],
-      ),
+    _scaleController = AnimationController(
+      duration: const Duration(milliseconds: 600),
+      vsync: this,
     );
+
+    _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
+      CurvedAnimation(parent: _fadeController, curve: Curves.easeOut),
+    );
+    _scaleAnimation = Tween<double>(begin: 0.95, end: 1.0).animate(
+      CurvedAnimation(parent: _scaleController, curve: Curves.elasticOut),
+    );
+
+    _fadeController.forward();
+    _scaleController.forward();
   }
-
-  @override
-  void dispose() {
-    cameraController.dispose();
-    _scanFailTimer?.cancel();
-    _processingTimer?.cancel();
-    super.dispose();
-  }
-
-  void _startScanFailTimer() {
-    _scanFailTimer?.cancel();
-    _scanFailTimer = Timer(const Duration(seconds: 7), () {
-      if (_isScanning && !_isProcessing) {
-        _showScanFailMessage();
-      }
-    });
-  }
-
-  void _showScanFailMessage() {
-    setState(() {
-      _gassyMessage = "Please try scanning in better light 💡";
-      _showMessage = true;
-    });
-
-    Timer(const Duration(seconds: 3), () {
-      if (mounted) {
-        setState(() {
-          _gassyMessage =
-              '👋 Hi, I am Gassy!\nShow me the QR I\'ll handle the Gas 😎';
-          _showMessage = true;
-        });
-        _startScanFailTimer();
-      }
-    });
-  }
-
-  void _onQRCodeDetected(BarcodeCapture capture) {
-    if (_isProcessing || !_isScanning) return;
-
-    final List<Barcode> barcodes = capture.barcodes;
-    debugPrint('=== QR CODE DETECTION DEBUG ===');
-    debugPrint('Barcodes count: ${barcodes.length}');
-
-    if (barcodes.isEmpty) {
-      debugPrint('No barcodes found in capture');
-      return;
-    }
-
-    final List<Barcode> qrCodes = barcodes
-        .where((barcode) => barcode.format == BarcodeFormat.qrCode)
-        .toList();
-
-    debugPrint('QR codes count after filtering: ${qrCodes.length}');
-
-    if (qrCodes.isEmpty) {
-      debugPrint('No QR codes found, ignoring other barcode formats');
-      return;
-    }
-
-    final Barcode firstQRCode = qrCodes.first;
-    debugPrint('QR Code type: ${firstQRCode.type}');
-    debugPrint('QR Code format: ${firstQRCode.format}');
-    debugPrint('Raw value: "${firstQRCode.rawValue}"');
-    debugPrint('Display value: "${firstQRCode.displayValue}"');
-
-    String? qrCode = firstQRCode.rawValue ??
-        firstQRCode.displayValue ??
-        firstQRCode.url?.url;
-
-    debugPrint('Final QR code value: "$qrCode"');
-    debugPrint('QR code is null: ${qrCode == null}');
-    debugPrint('QR code is empty: ${qrCode?.isEmpty ?? true}');
-
-    if (qrCode == null || qrCode.isEmpty) {
-      debugPrint('QR code is null or empty, ignoring...');
-      return;
-    }
-
-    qrCode = qrCode.trim();
-    if (qrCode.isEmpty) {
-      debugPrint('QR code is only whitespace, ignoring...');
-      return;
-    }
-
-    debugPrint('Processing valid QR code: "$qrCode"');
-
-    setState(() {
-      _isProcessing = true;
-      _isScanning = false;
-      _showMessage = false;
-    });
-
-    _scanFailTimer?.cancel();
-
-    _processingTimer = Timer(const Duration(seconds: 5), () {
-      if (mounted && _isProcessing) {
-        debugPrint('Processing timeout - resetting scan state');
-        _resetScanning();
-        _showErrorMessage('Navigation failed. Please try again.');
-      }
-    });
-
-    _vibrate();
-
-    Timer(const Duration(milliseconds: 800), () {
-      if (mounted) {
-        _navigateToConfirmOrder(qrCode!);
-      }
-    });
-  }
-
-  void _navigateToConfirmOrder(String qrCode) {
+  
+  void _loadUserData() async {
     try {
-      debugPrint('=== NAVIGATION DEBUG ===');
-      debugPrint('Navigating to confirm order with QR: "$qrCode"');
-      debugPrint('QR code length: ${qrCode.length}');
-      debugPrint('QR code is empty: ${qrCode.isEmpty}');
-
-      if (qrCode.isEmpty) {
-        debugPrint('QR code is empty, cannot navigate');
-        if (mounted) {
-          _resetScanning();
-          _showErrorMessage('Invalid QR code. Please try again.');
+      print('🔍 Loading user data...');
+      print('🔐 Is authenticated: ${_authService.isAuthenticated}');
+      final apiService = ApiService();
+      print('🎫 Auth token: ${apiService.authToken?.substring(0, 20)}...');
+      
+      // Check if we have authentication
+      if (_authService.isAuthenticated) {
+        print('📞 Making API call to get current user...');
+        final user = await _authService.getCurrentUser();
+        print('👤 User received: $user');
+        print('👤 User name: ${user?.name}');
+        
+        if (mounted && user != null && user.name.isNotEmpty) {
+          print('✅ Setting user name: ${user.name}');
+          setState(() {
+            _userName = user.name;
+          });
+        } else if (mounted) {
+          print('⚠️ User data incomplete, using generic message');
+          setState(() {
+            _userName = null; // Will use generic welcome message
+          });
         }
-        return;
+      } else {
+        print('❌ Not authenticated - using generic message');
+        if (mounted) {
+          setState(() {
+            _userName = null;
+          });
+        }
       }
-
-      _processingTimer?.cancel();
-
-      debugPrint('About to navigate with QR code: "$qrCode"');
-
-      // Use the imported ConfirmOrderScreen
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => ConfirmOrderScreen(qrCode: qrCode),
-        ),
-      ).then((result) {
-        debugPrint('Navigation completed successfully');
-        if (mounted) {
-          _resetScanning();
-        }
-      }).catchError((error) {
-        debugPrint('Navigation error: $error');
-        if (mounted) {
-          _resetScanning();
-          _showErrorMessage('Failed to proceed. Please try again.');
-        }
-        return null;
-      });
     } catch (e) {
-      debugPrint('Navigation exception: $e');
+      print('💥 Error loading user data: $e');
+      // API call failed - show generic message for better UX
       if (mounted) {
-        _resetScanning();
-        _showErrorMessage('Failed to proceed. Please try again.');
+        setState(() {
+          _userName = null; // Will use generic welcome message
+        });
+      }
+    }
+  }
+  
+  void _loadOrderHistory() async {
+    if (!_authService.isAuthenticated) {
+      setState(() {
+        _orderHistory = [];
+      });
+      return;
+    }
+
+    setState(() {
+      _isLoadingOrders = true;
+    });
+
+    try {
+      final orders = await _orderService.getOrderHistory();
+      if (mounted) {
+        setState(() {
+          _orderHistory = orders.map((order) => order.toUiFormat()).toList();
+          _isLoadingOrders = false;
+        });
+      }
+    } catch (e) {
+      print('💥 Error loading order history: $e');
+      // No hardcoded fallback - show empty state for better UX
+      if (mounted) {
+        setState(() {
+          _orderHistory = [];
+          _isLoadingOrders = false;
+        });
       }
     }
   }
 
   void _navigateToFreshOrder() {
+    HapticFeedback.mediumImpact();
     Navigator.push(
       context,
       MaterialPageRoute(builder: (context) => const PlaceFreshOrderScreen()),
@@ -354,551 +157,511 @@ class _ScanScreenState extends State<ScanScreen> {
   }
 
   void _navigateToOrderHistory() {
+    HapticFeedback.mediumImpact();
     Navigator.push(
       context,
       MaterialPageRoute(builder: (context) => const OrderHistoryScreen()),
     );
   }
 
-  void _goBack() {
-    Navigator.pop(context);
-  }
-
-  void _toggleTorch() async {
-    try {
-      await cameraController.toggleTorch();
-      setState(() {
-        _isTorchOn = !_isTorchOn;
-      });
-    } catch (e) {
-      debugPrint('Torch toggle failed: $e');
+  void _quickReorder() {
+    HapticFeedback.mediumImpact();
+    
+    if (_orderHistory.isEmpty) {
+      // No order history - redirect to new order page
+      _navigateToFreshOrder();
+    } else {
+      // Reorder the most recent order
+      final lastOrder = _orderHistory.first;
+      _reorderSpecificItem(lastOrder);
     }
   }
 
-  void _showErrorMessage(String message) {
-    setState(() {
-      _gassyMessage = message;
-      _showMessage = true;
-    });
-
-    Timer(const Duration(seconds: 3), () {
-      if (mounted) {
-        setState(() {
-          _gassyMessage =
-              '👋 Hi, I am Gassy!\nShow me the QR I\'ll handle the Gas 😎';
-          _showMessage = true;
-        });
-        _startScanFailTimer();
-      }
-    });
+  void _reorderLastItem() {
+    HapticFeedback.mediumImpact();
+    
+    if (_orderHistory.isNotEmpty) {
+      final lastOrder = _orderHistory.first;
+      _reorderSpecificItem(lastOrder);
+    }
   }
-
-  void _vibrate() async {
+  
+  void _reorderSpecificItem(Map<String, dynamic> order) async {
+    ErrorHandler.showSuccess(
+      context, 
+      'Reordering ${order['gasType']} ${order['gasWeight']}...'
+    );
+    
     try {
-      bool? hasVibrator = await Vibration.hasVibrator();
-      if (hasVibrator == true) {
-        Vibration.vibrate(duration: 100);
+      // Create a new order with the same details
+      final response = await _orderService.createOrder(
+        gasType: order['gasType'],
+        gasWeight: order['gasWeight'],
+        price: order['price'],
+        deliveryFee: order['deliveryFee'] ?? 150.0,
+        deliveryAddress: order['location'],
+        notes: 'Reorder of ${order['id']}',
+      );
+      
+      if (response.success) {
+        ErrorHandler.showSuccess(
+          context,
+          'Order placed successfully! You can track it in your order history.'
+        );
+        // Refresh order history to show the new order
+        _loadOrderHistory();
       } else {
-        HapticFeedback.lightImpact();
+        ErrorHandler.showError(
+          context,
+          response.message ?? 'Failed to place order. Please try again.'
+        );
       }
     } catch (e) {
-      HapticFeedback.lightImpact();
-      debugPrint('Vibration failed: $e');
+      ErrorHandler.showError(
+        context,
+        'Failed to place order. Please try again later.'
+      );
     }
   }
+  
+  String _getWelcomeMessage() {
+    if (_userName != null && _userName!.isNotEmpty) {
+      return AppConstants.welcomeMessageWithName.replaceAll('{nickname}', _userName!);
+    }
+    // Use generic message when no user name available
+    return AppConstants.welcomeMessage;
+  }
 
-  void _resetScanning() {
-    _processingTimer?.cancel();
+  void _onTabSelected(int index) {
     setState(() {
-      _isScanning = true;
-      _isProcessing = false;
-      _gassyMessage =
-          '👋 Hi, I am Gassy!\nShow me the QR I\'ll handle the Gas 😎';
-      _showMessage = true;
-      _showWelcomeMessage = false;
+      _selectedTabIndex = index;
     });
-    _startScanFailTimer();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFEDF4EC), // Updated background
-      extendBodyBehindAppBar: true,
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final availableHeight = constraints.maxHeight;
-            final availableWidth = constraints.maxWidth;
-            final isSmallScreen = availableHeight < 700;
-
-            final topNavHeight = 60.0;
-            final bottomButtonHeight = isSmallScreen ? 48.0 : 56.0;
-            final bottomSpacing = isSmallScreen ? 16.0 : 24.0;
-            final horizontalPadding = (availableWidth * 0.06).clamp(16.0, 32.0);
-
-            final safeBottomPadding = bottomSpacing + 10.0;
-            final remainingHeight = availableHeight -
-                topNavHeight -
-                bottomButtonHeight -
-                safeBottomPadding;
-
-            final scannerSectionHeight = remainingHeight * 0.5;
-            final mascotSectionHeight = remainingHeight * 0.5;
-
-            final gassySize = (mascotSectionHeight * 0.55).clamp(100.0, 160.0);
-            final scannerSize =
-                (scannerSectionHeight * 0.65).clamp(180.0, 280.0);
-
-            return Column(
-              children: [
-                // Top navigation bar
-                Container(
-                  height: topNavHeight,
-                  padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: Colors.white, // Card/Container
-                          borderRadius: BorderRadius.circular(20),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.08),
-                              blurRadius: 15,
-                              offset: const Offset(0, 5),
-                            ),
-                          ],
-                        ),
-                        child: Material(
-                          color: Colors.transparent,
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(20),
-                            onTap: _goBack,
-                            child: const Icon(
-                              Icons.arrow_back_ios_new,
-                              color: Color(0xFF333333), // Headings
-                              size: 18,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const Spacer(),
-                    ],
-                  ),
-                ),
-
-                // Mascot section
-                Container(
-                  height: mascotSectionHeight,
-                  padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Container(
-                        width: gassySize,
-                        height: gassySize,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.1),
-                              blurRadius: 30,
-                              offset: const Offset(0, 10),
-                            ),
-                          ],
-                        ),
-                        child: Image.asset(
-                          'assets/gassy.png',
-                          width: gassySize,
-                          height: gassySize,
-                          fit: BoxFit.contain,
-                          errorBuilder: (context, error, stackTrace) {
-                            return Container(
-                              width: gassySize,
-                              height: gassySize,
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF00AE04)
-                                    .withOpacity(0.3), // Highlight
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                Icons.propane_tank,
-                                color: Colors.white,
-                                size: gassySize * 0.5,
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                      SizedBox(height: isSmallScreen ? 12.0 : 16.0),
-                      Flexible(
-                        child: Center(
-                          child: _showMessage
-                              ? Text(
-                                  _gassyMessage,
-                                  style: TextStyle(
-                                    color: const Color(0xFF333333), // Headings
-                                    fontSize: isSmallScreen ? 14 : 16,
-                                    fontWeight: FontWeight.w600,
-                                    height: 1.4,
-                                  ),
-                                  textAlign: TextAlign.center,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                )
-                              : const SizedBox.shrink(),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                // Camera section
-                Container(
-                  height: scannerSectionHeight - 8.0,
-                  margin: EdgeInsets.fromLTRB(
-                      horizontalPadding, 0, horizontalPadding, 8.0),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(24),
-                    border: Border.all(
-                      color: const Color(0xFF00AE04), // Highlight
-                      width: 4,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFF00AE04).withOpacity(0.18),
-                        blurRadius: 30,
-                        offset: const Offset(0, 15),
-                        spreadRadius: 2,
-                      ),
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.1),
-                        blurRadius: 20,
-                        offset: const Offset(0, 10),
-                      ),
-                    ],
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(20),
-                    child: Stack(
-                      children: [
-                        SizedBox.expand(
-                          child: MobileScanner(
-                            controller: cameraController,
-                            onDetect: _onQRCodeDetected,
-                          ),
-                        ),
-                        Center(
-                          child: ScanOverlay(size: scannerSize),
-                        ),
-                        Positioned(
-                          top: 16,
-                          right: 16,
-                          child: Container(
-                            width: 48,
-                            height: 48,
-                            decoration: BoxDecoration(
-                              color: Colors.black.withOpacity(0.6),
-                              borderRadius: BorderRadius.circular(24),
-                              border: Border.all(
-                                color: Colors.white.withOpacity(0.2),
-                                width: 1,
-                              ),
-                            ),
-                            child: Material(
-                              color: Colors.transparent,
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(24),
-                                onTap: _toggleTorch,
-                                child: Icon(
-                                  _isTorchOn
-                                      ? Icons.flashlight_on
-                                      : Icons.flashlight_off,
-                                  color: _isTorchOn
-                                      ? const Color(0xFF00AE04) // Highlight
-                                      : Colors.white,
-                                  size: 24,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        if (_isProcessing)
-                          Container(
-                            color: Colors.black.withOpacity(0.7),
-                            child: Center(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    width: 60,
-                                    height: 60,
-                                    decoration: BoxDecoration(
-                                      color: Colors.white.withOpacity(0.1),
-                                      borderRadius: BorderRadius.circular(30),
-                                    ),
-                                    child: const Center(
-                                      child: CircularProgressIndicator(
-                                        valueColor:
-                                            AlwaysStoppedAnimation<Color>(
-                                          Color(0xFF00AE04), // Highlight
-                                        ),
-                                        strokeWidth: 4,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 20),
-                                  Text(
-                                    'Processing QR Code...',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: isSmallScreen ? 16 : 18,
-                                      fontWeight: FontWeight.w600,
-                                      letterSpacing: 0.5,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-
-                // Bottom navigation buttons
-                Container(
-                  height: bottomButtonHeight,
-                  margin: EdgeInsets.fromLTRB(horizontalPadding, 4.0,
-                      horizontalPadding, safeBottomPadding - 10.0),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Container(
-                          height: bottomButtonHeight,
-                          decoration: BoxDecoration(
-                            color: Colors.white, // Card/Container
-                            borderRadius: BorderRadius.circular(18),
-                            boxShadow: [
-                              BoxShadow(
-                                color:
-                                    const Color(0xFF00AE04).withOpacity(0.10),
-                                blurRadius: 20,
-                                offset: const Offset(0, 8),
-                              ),
-                            ],
-                          ),
-                          child: ElevatedButton(
-                            onPressed: _navigateToFreshOrder,
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor:
-                                  const Color(0xFF00AE04), // Primary Button
-                              shadowColor: Colors.transparent,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(18),
-                              ),
-                            ),
-                            child: Text(
-                              'Fresh Order',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: isSmallScreen ? 15 : 17,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.5,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 20),
-                      Expanded(
-                        child: Container(
-                          height: bottomButtonHeight,
-                          decoration: BoxDecoration(
-                            color: Colors.white, // Card/Container
-                            borderRadius: BorderRadius.circular(18),
-                            boxShadow: [
-                              BoxShadow(
-                                color:
-                                    const Color(0xFF00AE04).withOpacity(0.10),
-                                blurRadius: 20,
-                                offset: const Offset(0, 8),
-                              ),
-                            ],
-                          ),
-                          child: ElevatedButton(
-                            onPressed: _navigateToOrderHistory,
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor:
-                                  const Color(0xFF00AE04), // Primary Button
-                              shadowColor: Colors.transparent,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(18),
-                              ),
-                            ),
-                            child: Text(
-                              'Order History',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: isSmallScreen ? 15 : 17,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.5,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            );
-          },
-        ),
-      ),
-    );
-  }
-}
-
-class ScanOverlay extends StatelessWidget {
-  final double size;
-
-  const ScanOverlay({super.key, required this.size});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: const Color(0xFF00AE04).withOpacity(0.5), // Highlight
-          width: 2,
-        ),
-      ),
-      child: Stack(
-        children: [
-          // Corner indicators
-          ...List.generate(4, (index) {
-            return Positioned(
-              top: index < 2 ? 8 : null,
-              bottom: index >= 2 ? 8 : null,
-              left: index % 2 == 0 ? 8 : null,
-              right: index % 2 == 1 ? 8 : null,
-              child: Container(
-                width: 24,
-                height: 24,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border(
-                    top: index < 2
-                        ? const BorderSide(color: Color(0xFF00AE04), width: 3)
-                        : BorderSide.none,
-                    bottom: index >= 2
-                        ? const BorderSide(color: Color(0xFF00AE04), width: 3)
-                        : BorderSide.none,
-                    left: index % 2 == 0
-                        ? const BorderSide(color: Color(0xFF00AE04), width: 3)
-                        : BorderSide.none,
-                    right: index % 2 == 1
-                        ? const BorderSide(color: Color(0xFF00AE04), width: 3)
-                        : BorderSide.none,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFF00AE04).withOpacity(0.18),
-                      blurRadius: 6,
-                      spreadRadius: 1,
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }),
-          // Animated scanning line
-          _ScanningLine(size: size),
-        ],
-      ),
-    );
-  }
-}
-
-class _ScanningLine extends StatefulWidget {
-  final double size;
-
-  const _ScanningLine({required this.size});
-
-  @override
-  State<_ScanningLine> createState() => _ScanningLineState();
-}
-
-class _ScanningLineState extends State<_ScanningLine>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _animationController;
-  late Animation<double> _animation;
-
-  @override
-  void initState() {
-    super.initState();
-    _animationController = AnimationController(
-      duration: const Duration(seconds: 2),
-      vsync: this,
-    );
-    _animation = Tween<double>(
-      begin: 0.0,
-      end: 1.0,
-    ).animate(CurvedAnimation(
-      parent: _animationController,
-      curve: Curves.easeInOut,
-    ));
-    _animationController.repeat(reverse: true);
+    HapticFeedback.lightImpact();
+    
+    if (index == 1) { // Orders tab
+      _navigateToOrderHistory();
+    } else if (index == 2) { // Account tab
+      ErrorHandler.showInfo(context, 'Account screen coming soon!');
+    }
   }
 
   @override
   void dispose() {
-    _animationController.dispose();
+    _fadeController.dispose();
+    _scaleController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _animation,
-      builder: (context, child) {
-        final linePosition = 16 + (_animation.value * (widget.size - 48));
-        return Positioned(
-          top: linePosition,
-          left: 16,
-          right: 16,
-          child: Container(
-            height: 2,
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      extendBodyBehindAppBar: true,
+      resizeToAvoidBottomInset: false,
+      body: SafeArea(
+        child: FadeTransition(
+          opacity: _fadeAnimation,
+          child: ScaleTransition(
+            scale: _scaleAnimation,
+            child: Column(
+              children: [
+                // Main content - fixed height to prevent scrolling
+                Expanded(
+                  child: PremiumContainer.main(
+                    child: Column(
+                      children: [
+                        // Mascot and greeting in horizontal row - optimal height for UX
+                        Container(
+                          height: ResponsiveHelper.isSmallScreen(context) ? 100 : 120,
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              // Mascot on the left - tap 5 times to logout for testing
+                              GestureDetector(
+                                onTap: () async {
+                                  _mascotTapCount++;
+                                  if (_mascotTapCount >= 5) {
+                                    _mascotTapCount = 0;
+                                    await _authService.logout();
+                                    if (mounted) {
+                                      Navigator.of(context).pushNamedAndRemoveUntil(
+                                        AppConstants.signUpRoute,
+                                        (route) => false,
+                                      );
+                                    }
+                                  }
+                                },
+                                child: MascotWidget.gasBuddy(
+                                  maxWidth: ResponsiveHelper.isSmallScreen(context) ? 90 : 110,
+                                  maxHeight: ResponsiveHelper.isSmallScreen(context) ? 90 : 110,
+                                ),
+                              ),
+                              SizedBox(width: ResponsiveHelper.getResponsiveSpacing(context, defaultSpacing: 16, smallScreenSpacing: 12)),
+                              // Greeting text on the right
+                              Expanded(
+                                child: Text(
+                                  _getWelcomeMessage(),
+                                  style: AppTypography.h2(context).copyWith(
+                                    fontSize: ResponsiveHelper.isSmallScreen(context) ? 18 : 20,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                  textAlign: TextAlign.left,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        SizedBox(height: ResponsiveHelper.getResponsiveSpacing(context, defaultSpacing: 2, smallScreenSpacing: 1)),
+
+                        Text(
+                          AppConstants.readyToOrderMessage,
+                          style: AppTypography.bodyMedium(context).copyWith(
+                            height: 1.2,
+                            fontSize: ResponsiveHelper.isSmallScreen(context) ? 13 : 14,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+
+                        SizedBox(height: ResponsiveHelper.getResponsiveSpacing(context, defaultSpacing: 12, smallScreenSpacing: 8)),
+
+                        // Quick Actions section - with better emphasis
+                        Container(
+                          width: double.infinity,
+                          padding: EdgeInsets.symmetric(
+                            vertical: ResponsiveHelper.getResponsiveSpacing(context, defaultSpacing: 4, smallScreenSpacing: 2),
+                            horizontal: ResponsiveHelper.getResponsiveSpacing(context, defaultSpacing: 8, smallScreenSpacing: 6),
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.primary.withOpacity(0.05),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            'Quick Actions',
+                            style: AppTypography.h3(context).copyWith(
+                              fontSize: ResponsiveHelper.isSmallScreen(context) ? 16 : 18,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                        ),
+
+                        SizedBox(height: ResponsiveHelper.getResponsiveSpacing(context, defaultSpacing: 8, smallScreenSpacing: 6)),
+
+                        // Action buttons - compact
+                        PremiumButton.primary(
+                          text: 'Place New Order',
+                          onPressed: _navigateToFreshOrder,
+                        ),
+
+                        SizedBox(height: ResponsiveHelper.getResponsiveSpacing(context, defaultSpacing: 6, smallScreenSpacing: 4)),
+
+                        Container(
+                          width: double.infinity,
+                          height: ResponsiveHelper.getResponsiveButtonHeight(context),
+                          child: ElevatedButton(
+                            onPressed: _quickReorder,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.warning,
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(AppConstants.defaultRadius),
+                              ),
+                              elevation: 2,
+                            ),
+                            child: Text(
+                              'Quick Reorder',
+                              style: AppTypography.buttonMedium(context).copyWith(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+
+                        // Flexible spacer to push Last Order section up
+                        SizedBox(height: ResponsiveHelper.getResponsiveSpacing(context, defaultSpacing: 12, smallScreenSpacing: 8)),
+
+                        // Last Order section - takes remaining space
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                width: double.infinity,
+                                padding: EdgeInsets.symmetric(
+                                  vertical: ResponsiveHelper.getResponsiveSpacing(context, defaultSpacing: 4, smallScreenSpacing: 2),
+                                  horizontal: ResponsiveHelper.getResponsiveSpacing(context, defaultSpacing: 8, smallScreenSpacing: 6),
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primary.withOpacity(0.05),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  'Last Order',
+                                  style: AppTypography.h3(context).copyWith(
+                                    fontSize: ResponsiveHelper.isSmallScreen(context) ? 16 : 18,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.primary,
+                                  ),
+                                ),
+                              ),
+                              SizedBox(height: ResponsiveHelper.getResponsiveSpacing(context, defaultSpacing: 6, smallScreenSpacing: 4)),
+                              Expanded(
+                                child: _orderHistory.isEmpty 
+                                    ? _buildEmptyOrderState()
+                                    : _buildLastOrderItem(),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                // Bottom navigation - fixed at bottom
+                _buildBottomNavigation(),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLastOrderItem() {
+    final lastOrder = _orderHistory.first;
+    final formattedPrice = 'KES ${lastOrder['price'].toStringAsFixed(0)}';
+    
+    return Container(
+      padding: EdgeInsets.all(ResponsiveHelper.getResponsiveSpacing(context, defaultSpacing: 20, smallScreenSpacing: 18)),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            AppColors.surface.withOpacity(0.9),
+            AppColors.surface.withOpacity(0.7),
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(AppConstants.largeRadius),
+        border: Border.all(
+          color: AppColors.border.withOpacity(0.3),
+          width: 1.5,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.primary.withOpacity(0.08),
+            blurRadius: 15,
+            offset: const Offset(0, 4),
+            spreadRadius: -2,
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          // Gas cylinder icon - improved size for better visual hierarchy
+          Container(
+            width: ResponsiveHelper.isSmallScreen(context) ? 56 : 64,
+            height: ResponsiveHelper.isSmallScreen(context) ? 56 : 64,
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(1),
-              gradient: const LinearGradient(
+              gradient: LinearGradient(
                 colors: [
-                  Colors.transparent,
-                  Color(0xFF00AE04), // Highlight
-                  Color(0xFF00AE04), // Highlight
-                  Colors.transparent,
+                  AppColors.primary.withOpacity(0.2),
+                  AppColors.primary.withOpacity(0.1),
                 ],
-                stops: [0.0, 0.3, 0.7, 1.0],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
               ),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFF00AE04).withOpacity(0.5),
-                  blurRadius: 6,
-                  spreadRadius: 1,
+              borderRadius: BorderRadius.circular(ResponsiveHelper.isSmallScreen(context) ? 16 : 18),
+              border: Border.all(
+                color: AppColors.primary.withOpacity(0.3),
+                width: 1.5,
+              ),
+            ),
+            child: Icon(
+              Icons.propane_tank_outlined,
+              color: AppColors.primary,
+              size: ResponsiveHelper.isSmallScreen(context) ? 28 : 32,
+            ),
+          ),
+          
+          SizedBox(width: ResponsiveHelper.getResponsiveSpacing(context, defaultSpacing: 16, smallScreenSpacing: 14)),
+          
+          // Order details
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${lastOrder['gasType']} - ${lastOrder['gasWeight']}',
+                  style: AppTypography.bodyLarge(context).copyWith(
+                    fontWeight: FontWeight.w700,
+                    fontSize: ResponsiveHelper.isSmallScreen(context) ? 16 : 18,
+                  ),
+                ),
+                SizedBox(height: ResponsiveHelper.getResponsiveSpacing(context, defaultSpacing: 6, smallScreenSpacing: 4)),
+                Text(
+                  '$formattedPrice — Delivered to\n${lastOrder['location']}',
+                  style: AppTypography.caption(context).copyWith(
+                    height: 1.4,
+                    fontSize: ResponsiveHelper.isSmallScreen(context) ? 13 : 14,
+                    color: AppColors.textSecondary.withOpacity(0.85),
+                  ),
                 ),
               ],
             ),
           ),
-        );
-      },
+          
+          // Reorder button - improved sizing and psychology
+          GestureDetector(
+            onTap: _reorderLastItem,
+            child: Container(
+              padding: EdgeInsets.symmetric(
+                horizontal: ResponsiveHelper.getResponsiveSpacing(context, defaultSpacing: 20, smallScreenSpacing: 18),
+                vertical: ResponsiveHelper.getResponsiveSpacing(context, defaultSpacing: 12, smallScreenSpacing: 10),
+              ),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    AppColors.success,
+                    AppColors.success.withOpacity(0.8),
+                  ],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(ResponsiveHelper.getResponsiveSpacing(context, defaultSpacing: 16, smallScreenSpacing: 14)),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppColors.success.withOpacity(0.3),
+                    blurRadius: 8,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: Text(
+                'Reorder',
+                style: AppTypography.caption(context).copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                  fontSize: ResponsiveHelper.isSmallScreen(context) ? 13 : 14,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+  
+  Widget _buildEmptyOrderState() {
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(ResponsiveHelper.getResponsiveSpacing(context, defaultSpacing: 8, smallScreenSpacing: 6)),
+      decoration: BoxDecoration(
+        color: AppColors.surface.withOpacity(0.5),
+        borderRadius: BorderRadius.circular(AppConstants.defaultRadius),
+        border: Border.all(
+          color: AppColors.border.withOpacity(0.5),
+          width: 1,
+        ),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.shopping_bag_outlined,
+            size: ResponsiveHelper.isSmallScreen(context) ? 28 : 32,
+            color: AppColors.textSecondary.withOpacity(0.6),
+          ),
+          SizedBox(height: ResponsiveHelper.getResponsiveSpacing(context, defaultSpacing: 6, smallScreenSpacing: 4)),
+          Text(
+            'No order history yet',
+            style: AppTypography.bodyMedium(context).copyWith(
+              fontWeight: FontWeight.w600,
+              color: AppColors.textSecondary,
+            ),
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          SizedBox(height: ResponsiveHelper.getResponsiveSpacing(context, defaultSpacing: 3, smallScreenSpacing: 2)),
+          Text(
+            'Ready to make your first order?\nClick the buttons above to get started!',
+            style: AppTypography.caption(context).copyWith(
+              height: 1.2,
+              color: AppColors.textSecondary.withOpacity(0.8),
+              fontSize: ResponsiveHelper.isSmallScreen(context) ? 11 : 12,
+            ),
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBottomNavigation() {
+    return Container(
+      margin: EdgeInsets.symmetric(
+        horizontal: AppConstants.defaultPadding,
+        vertical: ResponsiveHelper.getResponsiveSpacing(context, defaultSpacing: 20, smallScreenSpacing: 16),
+      ),
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(AppConstants.defaultPadding),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.08),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceAround,
+        children: [
+          _buildBottomNavItem(0, Icons.home, 'Home'),
+          _buildBottomNavItem(1, Icons.receipt_long, 'Orders'),
+          _buildBottomNavItem(2, Icons.person, 'Account'),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBottomNavItem(int index, IconData icon, String label) {
+    final isSelected = _selectedTabIndex == index;
+    
+    return GestureDetector(
+      onTap: () => _onTabSelected(index),
+      child: Container(
+        padding: EdgeInsets.symmetric(
+          vertical: ResponsiveHelper.getResponsiveSpacing(context, defaultSpacing: 12, smallScreenSpacing: 10),
+          horizontal: AppConstants.defaultPadding,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              color: isSelected ? AppColors.success : AppColors.textSecondary,
+              size: ResponsiveHelper.getResponsiveIconSize(context, defaultSize: 24),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: AppTypography.caption(context).copyWith(
+                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                color: isSelected ? AppColors.success : AppColors.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -11,6 +11,10 @@ dependencies:
   flutter:
     sdk: flutter
 
+  # HTTP Client
+  http: ^1.1.0
+  web_socket_channel: ^3.0.1
+  
   # Core Plugins
   google_maps_flutter: ^2.5.0
   geolocator: ^14.0.2
@@ -25,6 +29,11 @@ dependencies:
   url_launcher_platform_interface: ^2.0.3 # ✅ Added this for compatibility
   path_provider: ^2.0.15
   device_info_plus: ^11.5.0
+  shared_preferences: ^2.2.2 # ✅ Added for token persistence
+  jwt_decoder: ^2.0.1
+  cached_network_image: ^3.4.1
+  flutter_cache_manager: ^3.4.1
+  flutter_lints: ^6.0.0
 
 dev_dependencies:
   flutter_test:
@@ -38,7 +47,9 @@ flutter:
   assets:
     - assets/mascot_splash.png # ✅ Splash mascot
     - assets/mascot.png
+    - assets/home_mascot.png # ✅ Home screen mascot
     - assets/icon.png
+    - assets/logo.png # ✅ App logo
     - assets/gas_frame.png
     - assets/splash.png
     - assets/sign_up.png
@@ -49,12 +60,14 @@ flutter:
     - assets/bike_mascot.png
     - assets/payments_mascot.png
 
-flutter_icons:
+flutter_launcher_icons:
   android: true
   ios: true
-  image_path: "assets/icon.png"
-  adaptive_icon_background: "#ffffff"
-  adaptive_icon_foreground: "assets/icon.png"
+  image_path: "assets/logo.png"
+  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_foreground: "assets/logo.png"
+  remove_alpha_ios: true
+  min_sdk_android: 21
 
 flutter_native_splash:
   color: "#ffffff" # Background color (matches app theme)

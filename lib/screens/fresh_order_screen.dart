@@ -2,7 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:geocoding/geocoding.dart';
-import 'driver_tracking_screen.dart';
+import 'order_status_screen.dart';
+
+// Core imports
+import '../core/services/product_service.dart';
+import '../core/services/order_service.dart';
+import '../core/utils/intelligent_error_handler.dart';
+import '../core/utils/snackbar_helper.dart';
+import '../core/theme/app_colors.dart';
 
 class PlaceFreshOrderScreen extends StatefulWidget {
   const PlaceFreshOrderScreen({Key? key}) : super(key: key);
@@ -13,40 +20,63 @@ class PlaceFreshOrderScreen extends StatefulWidget {
 
 class _PlaceFreshOrderScreenState extends State<PlaceFreshOrderScreen>
     with TickerProviderStateMixin {
-  String selectedBrand = 'ProGas';
-  String selectedSize = '6 kg';
+  String? selectedBrandId;
+  String? selectedSizeId;
   final TextEditingController addressController = TextEditingController();
   final TextEditingController notesController = TextEditingController();
   bool isLoadingLocation = false;
+  bool isLoadingCatalog = true;
+  bool isPlacingOrder = false;
 
   late AnimationController _fadeController;
   late AnimationController _scaleController;
   late Animation<double> _fadeAnimation;
   late Animation<double> _scaleAnimation;
 
-  final List<String> brands = [
-    'ProGas',
-    'SanGas',
-    'SupaGas',
-    'Total Gas',
-    'K-Gas',
-    'Hashi Energy'
-  ];
+  List<GasBrand> brands = [];
+  List<CylinderSize> sizes = [];
+  List<Product> products = [];
+  
+  final ProductService _productService = ProductService();
+  final OrderService _orderService = OrderService();
 
-  final List<String> sizes = ['6 kg', '13 kg'];
+  Product? get selectedProduct {
+    if (selectedBrandId == null || selectedSizeId == null) return null;
+    try {
+      return products.firstWhere((p) => 
+        p.brandId == selectedBrandId && p.sizeId == selectedSizeId);
+    } catch (e) {
+      return null;
+    }
+  }
 
   String get displayPrice {
-    if (selectedBrand == 'ProGas' && selectedSize == '6 kg') {
-      return 'KES 1300';
+    final product = selectedProduct;
+    if (product != null) {
+      return 'KES ${product.basePrice.toStringAsFixed(0)}';
     }
     return 'KES --';
   }
 
   String? get cylinderImagePath {
-    if (selectedBrand == 'ProGas' && selectedSize == '6 kg') {
-      return 'assets/progas_6kg.png';
+    final product = selectedProduct;
+    return product?.imageUrl;
+  }
+  
+  String _getBrandNameById(String brandId) {
+    try {
+      return brands.firstWhere((b) => b.id == brandId).name;
+    } catch (e) {
+      return 'Unknown Brand';
     }
-    return null;
+  }
+  
+  String _getSizeNameById(String sizeId) {
+    try {
+      return sizes.firstWhere((s) => s.id == sizeId).name;
+    } catch (e) {
+      return 'Unknown Size';
+    }
   }
 
   @override
@@ -68,8 +98,47 @@ class _PlaceFreshOrderScreenState extends State<PlaceFreshOrderScreen>
       CurvedAnimation(parent: _scaleController, curve: Curves.elasticOut),
     );
 
+    _loadCatalogData();
     _fadeController.forward();
     _scaleController.forward();
+  }
+  
+  Future<void> _loadCatalogData() async {
+    try {
+      setState(() {
+        isLoadingCatalog = true;
+      });
+      
+      // Load catalog data in parallel
+      final results = await Future.wait([
+        _productService.getGasBrands(),
+        _productService.getCylinderSizes(),
+        _productService.getProducts(),
+      ]);
+      
+      setState(() {
+        brands = results[0] as List<GasBrand>;
+        sizes = results[1] as List<CylinderSize>;
+        products = results[2] as List<Product>;
+        
+        // Set default selections
+        if (brands.isNotEmpty) selectedBrandId = brands.first.id;
+        if (sizes.isNotEmpty) selectedSizeId = sizes.first.id;
+        
+        isLoadingCatalog = false;
+      });
+    } catch (e) {
+      setState(() {
+        isLoadingCatalog = false;
+      });
+      
+      IntelligentErrorHandler.handleError(
+        context,
+        'Failed to load product catalog: $e',
+        errorContext: ErrorContext.ordering,
+        onRetry: () => _loadCatalogData(),
+      );
+    }
   }
 
   Future<void> _getCurrentLocation() async {
@@ -227,32 +296,36 @@ class _PlaceFreshOrderScreenState extends State<PlaceFreshOrderScreen>
                           // Cylinder Brand Section
                           _buildSectionLabel('Cylinder Brand'),
                           SizedBox(height: screenHeight > 700 ? 8 : 6),
-                          _buildPremiumDropdown(
-                            value: selectedBrand,
-                            items: brands,
-                            onChanged: (String? newValue) {
-                              HapticFeedback.selectionClick();
-                              setState(() {
-                                selectedBrand = newValue!;
-                              });
-                            },
-                          ),
+                          isLoadingCatalog 
+                            ? _buildLoadingDropdown()
+                            : _buildPremiumDropdown(
+                                value: selectedBrandId,
+                                items: brands.map((b) => {'id': b.id, 'name': b.name}).toList(),
+                                onChanged: (String? newValue) {
+                                  HapticFeedback.selectionClick();
+                                  setState(() {
+                                    selectedBrandId = newValue!;
+                                  });
+                                },
+                              ),
 
                           SizedBox(height: screenHeight > 700 ? 16 : 12),
 
                           // Cylinder Size Section
                           _buildSectionLabel('Cylinder Size'),
                           SizedBox(height: screenHeight > 700 ? 8 : 6),
-                          _buildPremiumDropdown(
-                            value: selectedSize,
-                            items: sizes,
-                            onChanged: (String? newValue) {
-                              HapticFeedback.selectionClick();
-                              setState(() {
-                                selectedSize = newValue!;
-                              });
-                            },
-                          ),
+                          isLoadingCatalog 
+                            ? _buildLoadingDropdown()
+                            : _buildPremiumDropdown(
+                                value: selectedSizeId,
+                                items: sizes.map((s) => {'id': s.id, 'name': s.name}).toList(),
+                                onChanged: (String? newValue) {
+                                  HapticFeedback.selectionClick();
+                                  setState(() {
+                                    selectedSizeId = newValue!;
+                                  });
+                                },
+                              ),
 
                           SizedBox(height: screenHeight > 700 ? 16 : 12),
 
@@ -286,9 +359,16 @@ class _PlaceFreshOrderScreenState extends State<PlaceFreshOrderScreen>
                                           ? ClipRRect(
                                               borderRadius:
                                                   BorderRadius.circular(20),
-                                              child: Image.asset(
+                                              child: Image.network(
                                                 cylinderImagePath!,
                                                 fit: BoxFit.contain,
+                                                errorBuilder: (context, error, stackTrace) {
+                                                  return Icon(
+                                                    Icons.propane_tank_outlined,
+                                                    size: screenHeight > 700 ? 50 : 40,
+                                                    color: Colors.grey.withOpacity(0.5),
+                                                  );
+                                                },
                                               ),
                                             )
                                           : Icon(
@@ -394,8 +474,8 @@ class _PlaceFreshOrderScreenState extends State<PlaceFreshOrderScreen>
   }
 
   Widget _buildPremiumDropdown({
-    required String value,
-    required List<String> items,
+    required String? value,
+    required List<Map<String, String>> items,
     required ValueChanged<String?> onChanged,
   }) {
     final screenHeight = MediaQuery.of(context).size.height;
@@ -439,12 +519,38 @@ class _PlaceFreshOrderScreenState extends State<PlaceFreshOrderScreen>
           dropdownColor: Colors.white,
           borderRadius: BorderRadius.circular(12),
           onChanged: onChanged,
-          items: items.map<DropdownMenuItem<String>>((String item) {
+          items: items.map<DropdownMenuItem<String>>((Map<String, String> item) {
             return DropdownMenuItem<String>(
-              value: item,
-              child: Text(item),
+              value: item['id'],
+              child: Text(item['name']!),
             );
           }).toList(),
+        ),
+      ),
+    );
+  }
+  
+  Widget _buildLoadingDropdown() {
+    final screenHeight = MediaQuery.of(context).size.height;
+    
+    return Container(
+      height: screenHeight > 700 ? 52 : 48,
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: const Color(0xFFE2E8F0),
+          width: 1,
+        ),
+      ),
+      child: const Center(
+        child: SizedBox(
+          width: 20,
+          height: 20,
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF1B4B66)),
+          ),
         ),
       ),
     );
@@ -550,7 +656,7 @@ class _PlaceFreshOrderScreenState extends State<PlaceFreshOrderScreen>
         ],
       ),
       child: ElevatedButton(
-        onPressed: () {
+        onPressed: isLoadingCatalog || isPlacingOrder ? null : () {
           HapticFeedback.mediumImpact();
           _confirmOrder();
         },
@@ -563,28 +669,43 @@ class _PlaceFreshOrderScreenState extends State<PlaceFreshOrderScreen>
           elevation: 0,
           shadowColor: Colors.transparent,
         ),
-        child: Text(
-          'Confirm Order',
-          style: TextStyle(
-            fontSize: screenHeight > 700 ? 18 : 17,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.3,
-          ),
-        ),
+        child: isPlacingOrder 
+          ? const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+              ),
+            )
+          : Text(
+              isLoadingCatalog ? 'Loading...' : 'Confirm Order',
+              style: TextStyle(
+                fontSize: screenHeight > 700 ? 18 : 17,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
+              ),
+            ),
       ),
     );
   }
 
-  void _confirmOrder() {
+  Future<void> _confirmOrder() async {
     if (addressController.text.isEmpty) {
       _showErrorSnackBar('Please enter a delivery address');
       return;
     }
+    
+    if (selectedProduct == null) {
+      _showErrorSnackBar('Please select a product');
+      return;
+    }
 
-    showDialog(
+    final confirmed = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (BuildContext context) {
+        final product = selectedProduct!;
         return AlertDialog(
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(20),
@@ -601,9 +722,11 @@ class _PlaceFreshOrderScreenState extends State<PlaceFreshOrderScreen>
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _buildConfirmationRow('Brand', selectedBrand),
-              _buildConfirmationRow('Size', selectedSize),
-              _buildConfirmationRow('Price', displayPrice),
+              _buildConfirmationRow('Brand', product.brandName),
+              _buildConfirmationRow('Size', product.sizeName),
+              _buildConfirmationRow('Price', 'KES ${product.basePrice.toStringAsFixed(0)}'),
+              _buildConfirmationRow('Delivery Fee', 'KES ${product.deliveryFee.toStringAsFixed(0)}'),
+              _buildConfirmationRow('Total', 'KES ${product.totalPrice.toStringAsFixed(0)}'),
               _buildConfirmationRow('Address', addressController.text),
               if (notesController.text.isNotEmpty)
                 _buildConfirmationRow('Notes', notesController.text),
@@ -613,7 +736,7 @@ class _PlaceFreshOrderScreenState extends State<PlaceFreshOrderScreen>
             TextButton(
               onPressed: () {
                 HapticFeedback.lightImpact();
-                Navigator.of(context).pop();
+                Navigator.of(context).pop(false);
               },
               style: TextButton.styleFrom(
                 foregroundColor: const Color(0xFF6B7280),
@@ -626,23 +749,7 @@ class _PlaceFreshOrderScreenState extends State<PlaceFreshOrderScreen>
             ElevatedButton(
               onPressed: () {
                 HapticFeedback.mediumImpact();
-                Navigator.of(context).pop();
-                // Navigate to DriverTrackingScreen and pass order data
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => DriverTrackingScreen(
-                      orderData: {
-                        'brand': selectedBrand,
-                        'weight': selectedSize,
-                        'price': displayPrice.replaceAll(RegExp(r'[^0-9]'), ''),
-                        'address': addressController.text,
-                        'notes': notesController.text,
-                        'image': cylinderImagePath ?? '',
-                      },
-                    ),
-                  ),
-                );
+                Navigator.of(context).pop(true);
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF22C55E),
@@ -660,7 +767,84 @@ class _PlaceFreshOrderScreenState extends State<PlaceFreshOrderScreen>
           ],
         );
       },
-    );
+    ) ?? false;
+    
+    if (!confirmed) return;
+    
+    await _placeRealOrder();
+  }
+  
+  Future<void> _placeRealOrder() async {
+    setState(() {
+      isPlacingOrder = true;
+    });
+    
+    try {
+      final product = selectedProduct!;
+      
+      // Create real order via API
+      final orderResponse = await _orderService.createOrder(
+        gasType: '${product.brandName} Gas',
+        gasWeight: product.sizeName,
+        price: product.basePrice,
+        deliveryFee: product.deliveryFee,
+        deliveryAddress: addressController.text,
+        notes: notesController.text.trim().isNotEmpty ? notesController.text.trim() : null,
+      );
+      
+      setState(() {
+        isPlacingOrder = false;
+      });
+      
+      if (orderResponse.success) {
+        SnackBarHelper.showCustom(
+          context,
+          '🎉 Order placed successfully!',
+          backgroundColor: AppColors.universalSuccess,
+          icon: Icons.check_circle,
+          duration: const Duration(seconds: 3),
+        );
+        
+        // Navigate to order status screen to show order progression until driver accepts
+        print('🔧 FRESH ORDER: Using backend order ID: ${orderResponse.order?.id}');
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => OrderStatusScreen(
+              orderData: {
+                'id': orderResponse.order?.id ?? 'order_${DateTime.now().millisecondsSinceEpoch}',
+                'gasType': product.name,
+                'gasWeight': 'Standard Size',
+                'price': product.basePrice,
+                'deliveryFee': product.deliveryFee,
+                'location': addressController.text.isNotEmpty ? addressController.text : 'Current Location',
+                'date': DateTime.now(),
+                'status': 'Confirmed',
+                'notes': notesController.text.trim().isNotEmpty ? notesController.text.trim() : null,
+              },
+            ),
+          ),
+        );
+      } else {
+        IntelligentErrorHandler.handleError(
+          context,
+          orderResponse.message ?? 'Failed to place order',
+          errorContext: ErrorContext.orderCreation,
+          onRetry: () => _placeRealOrder(),
+        );
+      }
+    } catch (e) {
+      setState(() {
+        isPlacingOrder = false;
+      });
+      
+      IntelligentErrorHandler.handleError(
+        context,
+        'Failed to place order: $e',
+        errorContext: ErrorContext.orderCreation,
+        onRetry: () => _placeRealOrder(),
+      );
+    }
   }
 
   Widget _buildConfirmationRow(String label, String value) {

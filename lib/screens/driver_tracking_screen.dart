@@ -9,6 +9,9 @@ import 'package:url_launcher/url_launcher.dart';
 import 'payment_screen.dart'; // Assuming this file exists for navigation
 import 'dart:ui';
 
+// ENTERPRISE UBER-LIKE IMPORTS
+import '../core/services/order_tracking_service.dart';
+
 class DriverTrackingScreen extends StatefulWidget {
   final Map<String, dynamic>? orderData;
 
@@ -54,12 +57,156 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
 
   BitmapDescriptor? _bikeMarkerIcon;
 
+  // ENTERPRISE UBER-LIKE REAL-TIME TRACKING
+  late OrderTrackingService _trackingService;
+  StreamSubscription<OrderStatusUpdate>? _orderStatusSubscription;
+  StreamSubscription<DriverUpdate>? _driverUpdateSubscription;
+  StreamSubscription<String>? _connectionSubscription;
+
+  String _orderStatus = 'confirmed';
+  String _statusMessage = 'Looking for a driver near you...';
+  bool _driverFound = false;
+  String? _currentOrderId;
+
   @override
   void initState() {
     super.initState();
     _setupAnimations();
+    _initializeRealTimeTracking(); // ENTERPRISE UBER-LIKE TRACKING
     _initializeTracking();
     _loadBikeEmojiMarker();
+  }
+
+  /// Initialize ENTERPRISE UBER-LIKE real-time tracking
+  void _initializeRealTimeTracking() {
+    _trackingService = OrderTrackingService.instance;
+
+    // Extract order ID from order data
+    _currentOrderId = widget.orderData?['id']?.toString();
+
+    if (_currentOrderId != null) {
+      print('🎯 UBER-LIKE TRACKING: Starting real-time tracking for order: $_currentOrderId');
+
+      // Start WebSocket connection for this order
+      _trackingService.startTracking(_currentOrderId!);
+
+      // Listen for order status updates with auto-transition logic
+      _orderStatusSubscription = _trackingService.orderStatusUpdates.listen((update) {
+        print('📱 RECEIVED ORDER UPDATE: ${update.status} - ${update.message}');
+
+        if (mounted) {
+          setState(() {
+            _orderStatus = update.status;
+            _statusMessage = update.message;
+
+            // Handle auto-transition triggers
+            if (update.metadata != null && update.metadata!['auto_transition'] == true) {
+              print('🔄 AUTO-TRANSITION TRIGGERED: ${update.metadata!['transition_to']}');
+              _handleAutoTransition(update);
+            }
+          });
+
+          // Update driver info when available
+          if (update.driverInfo != null) {
+            _updateDriverInfo(update.driverInfo!);
+          }
+        }
+      });
+
+      // Listen for driver updates
+      _driverUpdateSubscription = _trackingService.driverUpdates.listen((driverUpdate) {
+        print('🚗 DRIVER UPDATE: ${driverUpdate.driverName}');
+        if (mounted) {
+          _updateDriverInfo(driverUpdate);
+        }
+      });
+
+      // Listen for connection status
+      _connectionSubscription = _trackingService.connectionStatus.listen((status) {
+        print('🔗 WebSocket Status: $status');
+        if (mounted && status == 'connected') {
+          setState(() {
+            _statusMessage = 'Connected - Looking for drivers...';
+          });
+        }
+      });
+    } else {
+      print('⚠️ No order ID found, using simulated tracking');
+    }
+  }
+
+  /// Handle auto-transition logic for UBER-LIKE experience
+  void _handleAutoTransition(OrderStatusUpdate update) {
+    final transitionTo = update.metadata?['transition_to'];
+
+    switch (transitionTo) {
+      case 'tracking_screen':
+        // Already on tracking screen, just update state
+        setState(() {
+          _driverFound = true;
+          _orderStatus = 'driver_assigned';
+          _statusMessage = '🎉 Driver found! ${update.message}';
+        });
+
+        // Show celebration animation
+        HapticFeedback.heavyImpact();
+        _showDriverFoundCelebration();
+        break;
+
+      default:
+        print('🔄 Unknown transition: $transitionTo');
+    }
+  }
+
+  /// Update driver information from real-time updates
+  void _updateDriverInfo(DriverUpdate driverUpdate) {
+    setState(() {
+      _driverName = driverUpdate.driverName;
+      _driverFound = true;
+
+      // Update driver location if available
+      if (driverUpdate.latitude != null && driverUpdate.longitude != null) {
+        _driverLatitude = driverUpdate.latitude!;
+        _driverLongitude = driverUpdate.longitude!;
+        _calculateDistance();
+      }
+
+      // Update ETA if available
+      if (driverUpdate.estimatedArrival != null) {
+        _deliveryMinutes = driverUpdate.estimatedArrival!.round();
+      }
+    });
+  }
+
+  /// Calculate distance between driver and customer
+  void _calculateDistance() {
+    final distance = Geolocator.distanceBetween(
+      _driverLatitude,
+      _driverLongitude,
+      _customerLatitude,
+      _customerLongitude,
+    );
+
+    setState(() {
+      _driverDistance = distance / 1000; // Convert to kilometers
+    });
+  }
+
+  /// Show celebration when driver is found
+  void _showDriverFoundCelebration() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            const Icon(Icons.celebration, color: Colors.white),
+            const SizedBox(width: 8),
+            Text('🎉 Driver ${_driverName} is on the way!'),
+          ],
+        ),
+        backgroundColor: const Color(0xFF00AE04),
+        duration: const Duration(seconds: 3),
+      ),
+    );
   }
 
   Future<void> _loadBikeEmojiMarker() async {
@@ -365,6 +512,13 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
 
   @override
   void dispose() {
+    // ENTERPRISE UBER-LIKE CLEANUP
+    _orderStatusSubscription?.cancel();
+    _driverUpdateSubscription?.cancel();
+    _connectionSubscription?.cancel();
+    _trackingService.stopTracking();
+
+    // Original cleanup
     _slideController.dispose();
     _fadeController.dispose();
     _mapTransitionController.dispose();

@@ -1,55 +1,109 @@
 import 'package:flutter/material.dart';
-import 'screens/sign_up_screen.dart'; // ✅ Corrected
+import 'package:flutter/services.dart';
+import 'package:flutter/rendering.dart';
+
+// Core imports
+import 'core/constants/app_constants.dart';
+import 'core/theme/app_theme.dart';
+import 'core/services/api_service.dart';
+
+// Screen imports
+import 'screens/sign_up_screen.dart';
 import 'screens/otp_screen.dart';
+import 'screens/scan_screen.dart';
+import 'screens/fresh_order_screen.dart';
 import 'screens/confirm_order_screen.dart' as confirm_order;
 import 'screens/driver_tracking_screen.dart';
 import 'screens/payment_screen.dart';
 import 'screens/receipt_screen.dart';
 import 'screens/order_history_screen.dart';
-import 'screens/scan_screen.dart';
 
-void main() {
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  
+  // Initialize API service with stored token
+  await ApiService().initialize();
+  
+  // Disable debug overflow indicators in debug mode
+  debugPaintSizeEnabled = false;
+  
+  // Set preferred orientations
+  SystemChrome.setPreferredOrientations([
+    DeviceOrientation.portraitUp,
+    DeviceOrientation.portraitDown,
+  ]);
+  
+  // Set system UI overlay style
+  SystemChrome.setSystemUIOverlayStyle(
+    SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.dark,
+      systemNavigationBarColor: Colors.white,
+      systemNavigationBarIconBrightness: Brightness.dark,
+    ),
+  );
+  
   runApp(const ScanGasApp());
 }
 
-class ScanGasApp extends StatelessWidget {
+class ScanGasApp extends StatefulWidget {
   const ScanGasApp({super.key});
+
+  @override
+  State<ScanGasApp> createState() => _ScanGasAppState();
+}
+
+class _ScanGasAppState extends State<ScanGasApp> {
+  Widget _initialScreen = const SignUpScreen();
+  
+  @override
+  void initState() {
+    super.initState();
+    _checkAuthenticationStatus();
+  }
+  
+  void _checkAuthenticationStatus() {
+    // Check if user is already authenticated
+    if (ApiService().authToken != null && ApiService().authToken!.isNotEmpty) {
+      _initialScreen = const ScanScreen();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'ScanGas',
-      theme: ThemeData(
-        useMaterial3: true,
-        fontFamily: 'Roboto',
-        scaffoldBackgroundColor: Colors.white,
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepOrange),
-      ),
-      home: const SignUpScreen(), // 👈 Starts here directly
-      routes: {
-        '/signup': (context) => const SignUpScreen(),
-        '/otp': (context) => const OtpScreen(),
-        '/scan': (context) => const ScanScreen(),
-        '/confirm_order': (context) => const confirm_order.ConfirmOrderScreen(),
-        '/track': (context) => const DriverTrackingScreen(),
-        '/payment': (context) => const ConfirmPaymentScreen(
-              cylinderImage: '', // TODO: Provide actual cylinder image URL/path
-              cylinderSize: '',  // TODO: Provide actual cylinder size
-              price: 0.0,        // TODO: Provide actual price
-              deliveryFee: 0.0,  // TODO: Provide actual delivery fee
-            ),
-        '/receipt': (context) => ReceiptScreen(
-              gasType: '', // TODO: Provide actual gas type
-              gasWeight: '0.0', // TODO: Provide actual gas weight as String
-              gasImage: '', // TODO: Provide actual gas image URL/path
-              price: 0.0, // TODO: Provide actual price
-              deliveryFee: 0.0, // TODO: Provide actual delivery fee
-              total: 0.0, // TODO: Provide actual total
-              orderDate: DateTime.now(), // TODO: Provide actual order date
-            ),
-        '/order-history': (context) => const OrderHistoryScreen(),
-      },
+      title: AppConstants.appName,
+      theme: AppTheme.lightTheme,
+      home: _initialScreen,
+      routes: _buildRoutes(),
     );
+  }
+  
+  Map<String, WidgetBuilder> _buildRoutes() {
+    return {
+      AppConstants.signUpRoute: (context) => const SignUpScreen(),
+      AppConstants.otpRoute: (context) => const OtpScreen(),
+      AppConstants.homeRoute: (context) => const ScanScreen(),
+      AppConstants.freshOrderRoute: (context) => const PlaceFreshOrderScreen(),
+      AppConstants.confirmOrderRoute: (context) => const confirm_order.ConfirmOrderScreen(),
+      AppConstants.trackingRoute: (context) => const DriverTrackingScreen(),
+      AppConstants.paymentRoute: (context) => const ConfirmPaymentScreen(
+            cylinderImage: AppConstants.proGas6kgPath,
+            cylinderSize: AppConstants.sampleGasWeight,
+            price: AppConstants.samplePriceValue,
+            deliveryFee: AppConstants.sampleDeliveryFee,
+          ),
+      AppConstants.receiptRoute: (context) => ReceiptScreen(
+            gasType: AppConstants.sampleGasType,
+            gasWeight: AppConstants.sampleGasWeight,
+            gasImage: AppConstants.proGas6kgPath,
+            price: AppConstants.samplePriceValue,
+            deliveryFee: AppConstants.sampleDeliveryFee,
+            total: AppConstants.sampleTotalPrice,
+            orderDate: DateTime.now(),
+          ),
+      AppConstants.orderHistoryRoute: (context) => const OrderHistoryScreen(),
+    };
   }
 }

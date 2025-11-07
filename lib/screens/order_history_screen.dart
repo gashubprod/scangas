@@ -1,4 +1,9 @@
 import 'package:flutter/material.dart';
+import '../core/services/order_service.dart';
+import '../core/services/auth_service.dart';
+import '../core/theme/app_colors.dart';
+import '../core/theme/app_typography.dart';
+import '../core/utils/responsive_helper.dart';
 
 class OrderHistoryScreen extends StatefulWidget {
   final Map<String, dynamic>? newOrder;
@@ -10,38 +15,49 @@ class OrderHistoryScreen extends StatefulWidget {
 }
 
 class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
-  // Sample order data - replace with real data later
-  late List<Map<String, dynamic>> orders;
+  List<Map<String, dynamic>> orders = [];
+  bool isLoading = true;
+  
+  final OrderService _orderService = OrderService();
+  final AuthService _authService = AuthService();
 
   @override
   void initState() {
     super.initState();
-    
-    // Initialize with sample orders
-    orders = [
-      {
-        'id': 'ORD-001',
-        'brand': 'SanGas',
-        'size': '13kg',
-        'price': 20.0,
-        'date': '2024-01-15',
-        'status': 'Delivered',
-        'location': '123 Main St, Nairobi',
-      },
-      {
-        'id': 'ORD-002',
-        'brand': 'ProGas',
-        'size': '6kg',
-        'price': 15.0,
-        'date': '2024-01-10',
-        'status': 'Delivered',
-        'location': '456 Industrial Area, Nairobi',
-      },
-    ];
-    
-    // Add the new order if provided
-    if (widget.newOrder != null) {
-      orders.insert(0, widget.newOrder!);
+    _loadOrderHistory();
+  }
+  
+  void _loadOrderHistory() async {
+    if (!_authService.isAuthenticated) {
+      setState(() {
+        orders = [];
+        isLoading = false;
+      });
+      return;
+    }
+
+    try {
+      final orderList = await _orderService.getOrderHistory();
+      if (mounted) {
+        setState(() {
+          orders = orderList.map((order) => order.toUiFormat()).toList();
+          
+          // Add the new order if provided
+          if (widget.newOrder != null) {
+            orders.insert(0, widget.newOrder!);
+          }
+          
+          isLoading = false;
+        });
+      }
+    } catch (e) {
+      print('💥 Error loading order history: $e');
+      if (mounted) {
+        setState(() {
+          orders = [];
+          isLoading = false;
+        });
+      }
     }
   }
 
@@ -119,36 +135,37 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
 
             // Orders list
             Expanded(
-              child: orders.isEmpty
-                  ? Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.history,
-                            size: 80,
-                            color: const Color(0xFF7F8C8D).withOpacity(0.5),
-                          ),
-                          const SizedBox(height: 16),
-                          const Text(
-                            'No Orders Yet',
-                            style: TextStyle(
-                              fontSize: 24,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF2C3E50),
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'Your past orders will appear here',
-                            style: TextStyle(
-                              fontSize: 16,
-                              color: const Color(0xFF7F8C8D).withOpacity(0.7),
-                            ),
-                          ),
-                        ],
-                      ),
+              child: isLoading
+                  ? const Center(
+                      child: CircularProgressIndicator(),
                     )
+                  : orders.isEmpty
+                      ? Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.history,
+                                size: 80,
+                                color: AppColors.textSecondary.withOpacity(0.5),
+                              ),
+                              const SizedBox(height: 16),
+                              Text(
+                                'No Orders Yet',
+                                style: AppTypography.h2(context).copyWith(
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                'Your past orders will appear here',
+                                style: AppTypography.bodyMedium(context).copyWith(
+                                  color: AppColors.textSecondary.withOpacity(0.7),
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
                   : ListView.builder(
                       padding: const EdgeInsets.symmetric(horizontal: 24),
                       itemCount: orders.length,
@@ -222,27 +239,27 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                               Row(
                                 children: [
                                   Container(
-                                    width: 48,
-                                    height: 48,
+                                    width: ResponsiveHelper.isSmallScreen(context) ? 60 : 68,
+                                    height: ResponsiveHelper.isSmallScreen(context) ? 60 : 68,
                                     decoration: BoxDecoration(
                                       gradient: LinearGradient(
                                         colors: [
-                                          const Color(0xFFFF7B2F).withOpacity(0.2),
-                                          const Color(0xFFFF7B2F).withOpacity(0.1),
+                                          AppColors.primary.withOpacity(0.2),
+                                          AppColors.primary.withOpacity(0.1),
                                         ],
                                         begin: Alignment.topLeft,
                                         end: Alignment.bottomRight,
                                       ),
-                                      borderRadius: BorderRadius.circular(24),
+                                      borderRadius: BorderRadius.circular(ResponsiveHelper.isSmallScreen(context) ? 18 : 20),
                                       border: Border.all(
-                                        color: const Color(0xFFFF7B2F).withOpacity(0.3),
-                                        width: 1,
+                                        color: AppColors.primary.withOpacity(0.3),
+                                        width: 1.5,
                                       ),
                                     ),
-                                    child: const Icon(
-                                      Icons.propane_tank,
-                                      color: Color(0xFFFF7B2F),
-                                      size: 24,
+                                    child: Icon(
+                                      Icons.propane_tank_outlined,
+                                      color: AppColors.primary,
+                                      size: ResponsiveHelper.isSmallScreen(context) ? 32 : 36,
                                     ),
                                   ),
                                   const SizedBox(width: 16),
@@ -251,19 +268,17 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          '${order['brand']} ${order['size']}',
-                                          style: const TextStyle(
-                                            fontSize: 18,
+                                          '${order['gasType'] ?? order['brand']} - ${order['gasWeight'] ?? order['size']}',
+                                          style: AppTypography.bodyLarge(context).copyWith(
                                             fontWeight: FontWeight.w700,
-                                            color: Color(0xFF2C3E50),
+                                            color: AppColors.textPrimary,
                                           ),
                                         ),
                                         const SizedBox(height: 4),
                                         Text(
-                                          order['location'],
-                                          style: TextStyle(
-                                            fontSize: 14,
-                                            color: const Color(0xFF7F8C8D).withOpacity(0.8),
+                                          order['location'] ?? 'Location not specified',
+                                          style: AppTypography.bodyMedium(context).copyWith(
+                                            color: AppColors.textSecondary.withOpacity(0.8),
                                           ),
                                         ),
                                       ],
@@ -273,11 +288,10 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                                     crossAxisAlignment: CrossAxisAlignment.end,
                                     children: [
                                       Text(
-                                        '\$${order['price'].toStringAsFixed(2)}',
-                                        style: const TextStyle(
-                                          fontSize: 20,
+                                        'KES ${(order['price'] ?? 0.0).toStringAsFixed(0)}',
+                                        style: AppTypography.h3(context).copyWith(
                                           fontWeight: FontWeight.w700,
-                                          color: Color(0xFF2C3E50),
+                                          color: AppColors.textPrimary,
                                         ),
                                       ),
                                       const SizedBox(height: 4),
