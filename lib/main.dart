@@ -1,11 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
+import 'package:provider/provider.dart';
 
 // Core imports
 import 'core/constants/app_constants.dart';
 import 'core/theme/app_theme.dart';
 import 'core/services/api_service.dart';
+import 'core/services/auth_service.dart';
+import 'core/services/order_service.dart';
+
+// Provider imports
+import 'providers/auth_provider.dart';
+import 'providers/order_provider.dart';
 
 // Screen imports
 import 'screens/sign_up_screen.dart';
@@ -20,63 +27,64 @@ import 'screens/order_history_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  
+
   // Initialize API service with stored token
   await ApiService().initialize();
-  
+
   // Disable debug overflow indicators in debug mode
   debugPaintSizeEnabled = false;
-  
+
   // Set preferred orientations
   SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
   ]);
-  
+
   // Set system UI overlay style
   SystemChrome.setSystemUIOverlayStyle(
-    SystemUiOverlayStyle(
+    const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
       statusBarIconBrightness: Brightness.dark,
       systemNavigationBarColor: Colors.white,
       systemNavigationBarIconBrightness: Brightness.dark,
     ),
   );
-  
-  runApp(const ScanGasApp());
+
+  runApp(
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider(
+          create: (_) => AuthProvider(authService: AuthService())..initialize(),
+        ),
+        ChangeNotifierProvider(
+          create: (_) => OrderProvider(orderService: OrderService()),
+        ),
+      ],
+      child: const ScanGasApp(),
+    ),
+  );
 }
 
-class ScanGasApp extends StatefulWidget {
+class ScanGasApp extends StatelessWidget {
   const ScanGasApp({super.key});
 
   @override
-  State<ScanGasApp> createState() => _ScanGasAppState();
-}
-
-class _ScanGasAppState extends State<ScanGasApp> {
-  Widget _initialScreen = const SignUpScreen();
-  
-  @override
-  void initState() {
-    super.initState();
-    _checkAuthenticationStatus();
-  }
-  
-  void _checkAuthenticationStatus() {
-    // Check if user is already authenticated
-    if (ApiService().authToken != null && ApiService().authToken!.isNotEmpty) {
-      _initialScreen = const ScanScreen();
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: AppConstants.appName,
-      theme: AppTheme.lightTheme,
-      home: _initialScreen,
-      routes: _buildRoutes(),
+    return Consumer<AuthProvider>(
+      builder: (context, authProvider, child) {
+        // Determine initial screen based on authentication status
+        final initialScreen = authProvider.isAuthenticated
+            ? const ScanScreen()
+            : const SignUpScreen();
+
+        return MaterialApp(
+          debugShowCheckedModeBanner: false,
+          title: AppConstants.appName,
+          theme: AppTheme.lightTheme,
+          home: initialScreen,
+          routes: _buildRoutes(),
+        );
+      },
     );
   }
   

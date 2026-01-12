@@ -14,9 +14,12 @@ dependencies:
   # HTTP Client
   http: ^1.1.0
   web_socket_channel: ^3.0.1
-  
+
+  # State Management
+  provider: ^6.1.1
+
   # Core Plugins
-  google_maps_flutter: ^2.5.0
+  mapbox_maps_flutter: ^2.3.0
   geolocator: ^14.0.2
   fluttertoast: ^8.2.2
   cupertino_icons: ^1.0.6

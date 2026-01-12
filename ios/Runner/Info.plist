@@ -49,5 +49,25 @@
 		<true/>
 		<key>UIViewControllerBasedStatusBarAppearance</key>
 		<false/>
+
+		<!-- Mapbox Access Token -->
+		<key>MBXAccessToken</key>
+		<string>pk.eyJ1IjoiZ2FzaHViIiwiYSI6ImNta2I1eTFqNTAwZzMzY3NpdXRucDlwcWkifQ.lMTx6aejafIhVDBlNWMm2w</string>
+
+		<!-- Location permissions -->
+		<key>NSLocationWhenInUseUsageDescription</key>
+		<string>ScanGas needs your location to show nearby gas delivery options and track your order delivery.</string>
+		<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+		<string>ScanGas needs your location to track delivery in real-time and provide accurate delivery estimates.</string>
+		<key>NSLocationAlwaysUsageDescription</key>
+		<string>ScanGas needs your location to track delivery even when the app is in the background.</string>
+
+		<!-- Camera permission for QR scanning -->
+		<key>NSCameraUsageDescription</key>
+		<string>ScanGas needs camera access to scan QR codes on gas cylinders.</string>
+
+		<!-- Photo library permission -->
+		<key>NSPhotoLibraryUsageDescription</key>
+		<string>ScanGas needs access to your photo library to upload images.</string>
 	</dict>
 </plist>

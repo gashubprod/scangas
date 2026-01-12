@@ -3,19 +3,19 @@ class ApiConfig {
   // Environment
   static const bool isDevelopment = true; // Change to false for production
 
-  // AZURE CONTAINER APPS SERVICE URLs (PRODUCTION - UPDATED 2025-10-29)
+  // AZURE CONTAINER APPS SERVICE URLs (PRODUCTION - UPDATED 2026-01-12)
   // ✅ MIGRATED TO AZURE - All services now running on Azure Container Apps
-  static const String authServiceUrl = 'https://ca-auth-service.proudcoast-bab0add2.centralus.azurecontainerapps.io';
-  static const String orderServiceUrl = 'https://ca-order-service.proudcoast-bab0add2.centralus.azurecontainerapps.io';
-  static const String dispatchServiceUrl = 'https://ca-dispatch-service.proudcoast-bab0add2.centralus.azurecontainerapps.io';
-  static const String profileServiceUrl = 'https://ca-profile-service.proudcoast-bab0add2.centralus.azurecontainerapps.io';
-  static const String paymentServiceUrl = 'https://ca-payment-service.proudcoast-bab0add2.centralus.azurecontainerapps.io';
-  static const String trackingServiceUrl = 'https://ca-tracking-service.proudcoast-bab0add2.centralus.azurecontainerapps.io';
+  static const String authServiceUrl = 'https://auth-service.jollypebble-ca99e9c1.westus2.azurecontainerapps.io';
+  static const String orderServiceUrl = 'https://order-service.jollypebble-ca99e9c1.westus2.azurecontainerapps.io';
+  static const String dispatchServiceUrl = 'https://dispatch-service.jollypebble-ca99e9c1.westus2.azurecontainerapps.io';
+  static const String profileServiceUrl = 'https://profile-service.jollypebble-ca99e9c1.westus2.azurecontainerapps.io';
+  static const String paymentServiceUrl = 'https://payment-service.jollypebble-ca99e9c1.westus2.azurecontainerapps.io';
+  static const String trackingServiceUrl = 'https://tracking-service.jollypebble-ca99e9c1.westus2.azurecontainerapps.io';
 
-  // ⚠️ SERVICES NOT YET DEPLOYED TO AZURE
-  static const String notificationServiceUrl = 'https://notification-service-130637212066.us-central1.run.app';  // Legacy GCP
-  static const String analyticsServiceUrl = 'https://analytics-service-130637212066.us-central1.run.app';   // Legacy GCP
-  static const String receiptServiceUrl = 'https://receipt-service-cxbz6mf4xq-uc.a.run.app';   // Legacy GCP
+  // ⚠️ SERVICES NOT YET DEPLOYED
+  static const String notificationServiceUrl = 'https://notification-service.jollypebble-ca99e9c1.westus2.azurecontainerapps.io';
+  static const String receiptServiceUrl = 'https://receipt-service.jollypebble-ca99e9c1.westus2.azurecontainerapps.io';
+  static const String analyticsServiceUrl = 'https://analytics-service.jollypebble-ca99e9c1.westus2.azurecontainerapps.io';
 
   // Legacy API Gateway URL (for fallback if needed)
   static const String apiGatewayUrl = 'https://scangas-api-gateway-1o0i0tya.uc.gateway.dev';
@@ -31,41 +31,38 @@ class ApiConfig {
   static const String receiptServicePath = '/receipt';
   static const String analyticsServicePath = '/analytics';
   
-  // Auth endpoints (direct service calls)
-  static const String registerEndpoint = '/signup';
+  // Auth endpoints
+  static const String registerEndpoint = '/signup/customer';
   static const String verifyOtpEndpoint = '/verify-otp';
   static const String loginEndpoint = '/login';
   static const String refreshTokenEndpoint = '/refresh';
-  
-  // Profile endpoints (direct service calls)
-  static const String profileEndpoint = '/v1/profile';
-  static const String updateProfileEndpoint = '/v1/profiles';
-  static const String addressesEndpoint = '/v1/profiles/addresses';
+  static const String profileEndpoint = '/profile';
+  static const String addressesEndpoint = '/addresses';
 
-  // Order endpoints (direct service calls)
+  // Order endpoints
   static const String ordersEndpoint = '/v1/orders';
-  static const String createOrderEndpoint = '/v1/orders/simple';
+  static const String createOrderEndpoint = '/v1/orders';
   static const String orderHistoryEndpoint = '/v1/orders';
 
-  // Product catalog endpoints (direct service calls via Profile Service)
+  // Product catalog endpoints (via Profile Service)
   static const String catalogBrandsEndpoint = '/catalog/brands';
   static const String catalogSizesEndpoint = '/catalog/sizes';
   static const String catalogProductsEndpoint = '/catalog/products';
-  
-  // Tracking endpoints (direct service calls)
+
+  // Tracking endpoints
   static const String trackOrderEndpoint = '/v1/track';
   static const String orderStatusEndpoint = '/v1/orders';
 
-  // Dispatch tracking endpoints (direct service calls)
+  // Dispatch tracking endpoints
   static const String dispatchByOrderEndpoint = '/v1/dispatches/by-order';
   static const String dispatchActiveEndpoint = '/v1/dispatches/active';
 
-  // Notification endpoints (direct service calls)
+  // Notification endpoints
   static const String notificationsEndpoint = '/v1/notifications';
 
-  // Payment endpoints (direct service calls)
-  static const String paymentEndpoint = '/v1/payments';
-  static const String paymentMethodsEndpoint = '/v1/methods';
+  // Payment endpoints
+  static const String paymentEndpoint = '/api/v1/payments';
+  static const String paymentMethodsEndpoint = '/api/v1/methods';
 
   // Receipt endpoints (direct service calls)
   static const String receiptsEndpoint = '/v1/receipts';

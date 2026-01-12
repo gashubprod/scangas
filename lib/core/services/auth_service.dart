@@ -20,7 +20,7 @@ class AuthService {
   /// Get current auth token
   String? get authToken => _apiService.authToken;
 
-  /// Register a new user
+  /// Register a new customer
   Future<AuthResponse> register({
     required String name,
     required String phoneNumber,
@@ -31,6 +31,7 @@ class AuthService {
         {
           'name': name,
           'phone': phoneNumber,
+          'tenant_id': '00000000-0000-0000-0000-000000000001', // Default vendor ID
         },
         requiresAuth: false,
       );
@@ -58,50 +59,31 @@ class AuthService {
         requiresAuth: false,
       );
 
-      print('🔍 OTP Verification Response: $response');
       final authResponse = AuthResponse.fromJson(response);
-      print('🎫 Parsed token: ${authResponse.token}');
-      print('👤 Parsed user: ${authResponse.user?.name}');
-      
+
       // Store auth token if verification successful
       if (authResponse.token != null) {
-        print('💾 Storing auth token...');
         await _apiService.setAuthToken(authResponse.token!);
-        print('✅ Auth token stored successfully');
-        
+
         // Store refresh token if available
         if (authResponse.refreshToken != null) {
-          print('💾 Storing refresh token...');
           await _apiService.setRefreshToken(authResponse.refreshToken!);
-          print('✅ Refresh token stored successfully');
         }
-      } else {
-        print('❌ No token in response - cannot authenticate');
       }
 
       // Store user data if available
       if (authResponse.user != null) {
         _currentUser = authResponse.user;
         await _saveUserToStorage(authResponse.user!);
-        print('👤 User data stored: ${authResponse.user!.name}');
       }
 
       return authResponse;
     } catch (e) {
-      print('❌ Caught exception: $e');
-      print('❌ Exception type: ${e.runtimeType}');
-      print('❌ Is ApiException? ${e is ApiException}');
-      
       if (e is ApiException) {
-        print('❌ ApiException statusCode: ${e.statusCode}');
-        print('❌ ApiException message: ${e.message}');
-        rethrow; // Pass through API exceptions with their status codes and messages
+        rethrow;
       }
-      
-      print('❌ Non-ApiException caught, wrapping it');
-      // SENIOR DEV FIX: We're in verifyOtp method, so any non-ApiException 
-      // is likely a network error that happened after the backend returned 400 Invalid OTP
-      print('🔧 SENIOR DEV FIX: In OTP verification, converting non-ApiException to Invalid OTP');
+
+      // Convert non-API exceptions to ApiException for consistent error handling
       throw ApiException('Invalid OTP', statusCode: 400);
     }
   }
@@ -178,7 +160,7 @@ class AuthService {
           return user;
         }
       } catch (e) {
-        print('🔍 JWT decode failed: $e');
+        // JWT decode failed, continue to API call
       }
     }
 
@@ -202,7 +184,6 @@ class AuthService {
       }
       return null;
     } catch (e) {
-      print('📞 API call failed, using phone from JWT token');
       // If API fails, return user from JWT if available
       return _currentUser;
     }
@@ -212,18 +193,16 @@ class AuthService {
   User? _getUserFromJWT(String token) {
     try {
       Map<String, dynamic> decodedToken = JwtDecoder.decode(token);
-      print('🔍 Decoded JWT: $decodedToken');
-      
+
       // Extract user info from JWT payload
       final userId = decodedToken['user_id'] ?? decodedToken['sub'];
       final phone = decodedToken['phone'];
-      final name = decodedToken['name']; // Get name from JWT
-      
+      final name = decodedToken['name'];
+
       if (userId != null && phone != null) {
-        // Create a user object with available JWT data
         return User(
           id: userId.toString(),
-          name: name ?? _formatPhoneForDisplay(phone), // Use name from JWT or fallback to "Friend"
+          name: name ?? _formatPhoneForDisplay(phone),
           phoneNumber: phone,
           email: null,
           createdAt: null,
@@ -231,7 +210,7 @@ class AuthService {
         );
       }
     } catch (e) {
-      print('❌ Failed to decode JWT: $e');
+      // JWT decode failed
     }
     return null;
   }
@@ -332,7 +311,6 @@ class AuthResponse {
         otpSent: json['otp_sent']?.toString(),
       );
     } catch (e) {
-      print('🚨 AuthResponse.fromJson error: $e');
       // Return a basic response if parsing fails
       return AuthResponse(
         success: false,
@@ -375,7 +353,6 @@ class User {
             : null,
       );
     } catch (e) {
-      print('🚨 User.fromJson error: $e');
       // Return a basic user if parsing fails
       return User(
         id: '',

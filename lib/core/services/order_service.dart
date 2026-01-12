@@ -43,9 +43,6 @@ class OrderService {
     String? notes,
   }) async {
     try {
-      print('🛒 OrderService: Starting order creation...');
-      print('🛒 OrderService: URL = ${ApiConfig.getOrderUrl(ApiConfig.createOrderEndpoint)}');
-      
       final requestData = {
         'gas_type': gasType,
         'gas_weight': gasWeight,
@@ -54,60 +51,45 @@ class OrderService {
         'delivery_address': deliveryAddress,
         'notes': notes,
       };
-      print('🛒 OrderService: Request data = $requestData');
-      
+
       final response = await _apiService.post(
         ApiConfig.getOrderUrl(ApiConfig.createOrderEndpoint),
         requestData,
         requiresAuth: true,
       );
 
-      print('🛒 OrderService: Raw response = $response');
-      print('🛒 OrderService: Response type = ${response.runtimeType}');
-      print('🛒 OrderService: Response success = ${response['success']}');
-      print('🛒 OrderService: Response message = ${response['message']}');
-      print('🛒 OrderService: Response order = ${response['order']}');
-      print('🛒 OrderService: Response order type = ${response['order']?.runtimeType}');
-
       // Defensive parsing - ensure we have a valid response structure
       if (response is! Map<String, dynamic>) {
-        print('🛒 OrderService: Invalid response format, wrapping in error response');
-        return OrderResponse(success: false, message: 'Invalid response format from server');
+        return OrderResponse(
+          success: false,
+          message: 'Invalid response format from server',
+        );
       }
 
-      // Create order response, properly extracting order from backend
+      // Parse order data from response
       final orderData = response['order'];
       OrderHistoryItem? parsedOrder;
 
       if (orderData != null) {
-        print('🛒 OrderService: Parsing order data = $orderData');
         try {
           parsedOrder = OrderHistoryItem.fromJson(orderData);
-          print('🛒 OrderService: Successfully parsed order with ID = ${parsedOrder.id}');
         } catch (e) {
-          print('🛒 OrderService: Failed to parse order data: $e');
+          // Failed to parse order data
         }
-      } else {
-        print('🛒 OrderService: No order data in response');
       }
 
-      final orderResponse = OrderResponse(
+      return OrderResponse(
         success: response['success'] == true,
         message: response['message']?.toString(),
         order: parsedOrder,
       );
-
-      print('🛒 OrderService: Created OrderResponse = success: ${orderResponse.success}, message: ${orderResponse.message}, order ID: ${orderResponse.order?.id}');
-
-      return orderResponse;
     } on ApiException catch (e) {
-      print('🛒 OrderService: ApiException caught = $e');
-      // Convert ApiException to OrderResponse for consistent handling
       return OrderResponse(success: false, message: e.message);
     } catch (e) {
-      print('🛒 OrderService: General exception caught = $e');
-      // Convert all exceptions to OrderResponse for consistent handling
-      return OrderResponse(success: false, message: 'Failed to create order: ${e.toString()}');
+      return OrderResponse(
+        success: false,
+        message: 'Failed to create order: ${e.toString()}',
+      );
     }
   }
 }

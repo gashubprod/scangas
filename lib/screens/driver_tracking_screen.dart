@@ -4,13 +4,86 @@ import 'package:geolocator/geolocator.dart';
 import 'package:geocoding/geocoding.dart';
 import 'dart:async';
 import 'dart:math';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+// TODO: Replace with Mapbox implementation
+// import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'payment_screen.dart'; // Assuming this file exists for navigation
 import 'dart:ui';
 
 // ENTERPRISE UBER-LIKE IMPORTS
 import '../core/services/order_tracking_service.dart';
+
+// Temporary placeholder types until Mapbox is fully integrated
+class LatLng {
+  final double latitude;
+  final double longitude;
+  LatLng(this.latitude, this.longitude);
+}
+
+class MarkerId {
+  final String value;
+  const MarkerId(this.value);
+}
+
+class InfoWindow {
+  final String title;
+  const InfoWindow({required this.title});
+}
+
+class Marker {
+  final MarkerId markerId;
+  final LatLng position;
+  final dynamic icon;
+  final InfoWindow infoWindow;
+  Marker({required this.markerId, required this.position, this.icon, this.infoWindow = const InfoWindow(title: '')});
+}
+
+class BitmapDescriptor {
+  static BitmapDescriptor defaultMarkerWithHue(double hue) => BitmapDescriptor();
+  static double get hueGreen => 120.0;
+  static BitmapDescriptor fromBytes(dynamic bytes) => BitmapDescriptor();
+}
+
+class CameraPosition {
+  final LatLng target;
+  final double zoom;
+  CameraPosition({required this.target, this.zoom = 14.0});
+}
+
+class CameraUpdate {
+  static CameraUpdate newLatLng(LatLng latLng) => CameraUpdate();
+}
+
+class GoogleMapController {
+  Future<void> animateCamera(CameraUpdate cameraUpdate) async {}
+}
+
+class GoogleMap extends StatelessWidget {
+  final CameraPosition initialCameraPosition;
+  final Set<Marker>? markers;
+  final Function(GoogleMapController)? onMapCreated;
+  final bool? myLocationEnabled;
+  final bool? myLocationButtonEnabled;
+
+  const GoogleMap({
+    super.key,
+    required this.initialCameraPosition,
+    this.markers,
+    this.onMapCreated,
+    this.myLocationEnabled,
+    this.myLocationButtonEnabled,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: Colors.grey[300],
+      child: const Center(
+        child: Text('Map will be displayed here\n(Mapbox integration pending)', textAlign: TextAlign.center),
+      ),
+    );
+  }
+}
 
 class DriverTrackingScreen extends StatefulWidget {
   final Map<String, dynamic>? orderData;

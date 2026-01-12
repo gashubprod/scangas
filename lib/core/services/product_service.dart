@@ -13,8 +13,8 @@ class ProductService {
   Future<List<GasBrand>> getGasBrands() async {
     try {
       final response = await _apiService.get(
-        ApiConfig.apiGatewayUrl + ApiConfig.catalogBrandsEndpoint,
-        requiresAuth: false, // Public endpoint for better caching
+        ApiConfig.getProfileUrl(ApiConfig.catalogBrandsEndpoint),
+        requiresAuth: false, // Public endpoint
       );
 
       if (response['data'] != null) {
@@ -34,8 +34,8 @@ class ProductService {
   Future<List<CylinderSize>> getCylinderSizes() async {
     try {
       final response = await _apiService.get(
-        ApiConfig.apiGatewayUrl + ApiConfig.catalogSizesEndpoint,
-        requiresAuth: false, // Public endpoint for better caching
+        ApiConfig.getProfileUrl(ApiConfig.catalogSizesEndpoint),
+        requiresAuth: false, // Public endpoint
       );
 
       if (response['data'] != null) {
@@ -54,14 +54,14 @@ class ProductService {
   /// Get all products or products filtered by brand
   Future<List<Product>> getProducts({String? brandId}) async {
     try {
-      String url = ApiConfig.apiGatewayUrl + ApiConfig.catalogProductsEndpoint;
+      String url = ApiConfig.getProfileUrl(ApiConfig.catalogProductsEndpoint);
       if (brandId != null) {
         url += '?brand_id=$brandId';
       }
-      
+
       final response = await _apiService.get(
         url,
-        requiresAuth: false, // Public endpoint for better caching
+        requiresAuth: false, // Public endpoint
       );
 
       if (response['data'] != null) {
@@ -81,8 +81,8 @@ class ProductService {
   Future<Product?> getProductById(String productId) async {
     try {
       final response = await _apiService.get(
-        ApiConfig.apiGatewayUrl + ApiConfig.catalogProductsEndpoint + '/$productId',
-        requiresAuth: false, // Public endpoint for better caching
+        '${ApiConfig.getProfileUrl(ApiConfig.catalogProductsEndpoint)}/$productId',
+        requiresAuth: false, // Public endpoint
       );
 
       if (response['data'] != null) {
