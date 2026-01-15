@@ -1,89 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:geolocator/geolocator.dart';
+import 'package:geolocator/geolocator.dart' hide Position;
+import 'package:geolocator/geolocator.dart' as geo;
 import 'package:geocoding/geocoding.dart';
 import 'dart:async';
 import 'dart:math';
-// TODO: Replace with Mapbox implementation
-// import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'payment_screen.dart'; // Assuming this file exists for navigation
-import 'dart:ui';
+import 'dart:ui' as ui;
 
 // ENTERPRISE UBER-LIKE IMPORTS
 import '../core/services/order_tracking_service.dart';
-
-// Temporary placeholder types until Mapbox is fully integrated
-class LatLng {
-  final double latitude;
-  final double longitude;
-  LatLng(this.latitude, this.longitude);
-}
-
-class MarkerId {
-  final String value;
-  const MarkerId(this.value);
-}
-
-class InfoWindow {
-  final String title;
-  const InfoWindow({required this.title});
-}
-
-class Marker {
-  final MarkerId markerId;
-  final LatLng position;
-  final dynamic icon;
-  final InfoWindow infoWindow;
-  Marker({required this.markerId, required this.position, this.icon, this.infoWindow = const InfoWindow(title: '')});
-}
-
-class BitmapDescriptor {
-  static BitmapDescriptor defaultMarkerWithHue(double hue) => BitmapDescriptor();
-  static double get hueGreen => 120.0;
-  static BitmapDescriptor fromBytes(dynamic bytes) => BitmapDescriptor();
-}
-
-class CameraPosition {
-  final LatLng target;
-  final double zoom;
-  CameraPosition({required this.target, this.zoom = 14.0});
-}
-
-class CameraUpdate {
-  static CameraUpdate newLatLng(LatLng latLng) => CameraUpdate();
-}
-
-class GoogleMapController {
-  Future<void> animateCamera(CameraUpdate cameraUpdate) async {}
-}
-
-class GoogleMap extends StatelessWidget {
-  final CameraPosition initialCameraPosition;
-  final Set<Marker>? markers;
-  final Function(GoogleMapController)? onMapCreated;
-  final bool? myLocationEnabled;
-  final bool? myLocationButtonEnabled;
-
-  const GoogleMap({
-    super.key,
-    required this.initialCameraPosition,
-    this.markers,
-    this.onMapCreated,
-    this.myLocationEnabled,
-    this.myLocationButtonEnabled,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      color: Colors.grey[300],
-      child: const Center(
-        child: Text('Map will be displayed here\n(Mapbox integration pending)', textAlign: TextAlign.center),
-      ),
-    );
-  }
-}
+import '../core/config/mapbox_config.dart';
 
 class DriverTrackingScreen extends StatefulWidget {
   final Map<String, dynamic>? orderData;
@@ -111,7 +40,9 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
   Timer? _deliveryTimer;
   int _deliveryMinutes = 4;
 
-  String _driverName = "Clifford"; // Default driver name
+  String _driverName = "Your Driver"; // Will be populated from orderData
+  String? _driverPhone; // Driver phone from orderData
+  String? _driverId; // Driver ID from orderData
   double _driverDistance = 1.0;
   String _customerAddress = "Getting location...";
   String _driverAddress = "19 Mogotio Rd, Nairobi";
@@ -124,21 +55,22 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
   double _customerLatitude = -1.2841;
   double _customerLongitude = 36.8155;
 
-  late GoogleMapController _mapController;
+  MapboxMap? _mapboxMap;
+  PointAnnotationManager? _pointAnnotationManager;
 
   bool _locationLoaded = false;
-
-  BitmapDescriptor? _bikeMarkerIcon;
 
   // ENTERPRISE UBER-LIKE REAL-TIME TRACKING
   late OrderTrackingService _trackingService;
   StreamSubscription<OrderStatusUpdate>? _orderStatusSubscription;
   StreamSubscription<DriverUpdate>? _driverUpdateSubscription;
+  StreamSubscription<DriverLocationUpdate>? _locationSubscription;
   StreamSubscription<String>? _connectionSubscription;
 
   String _orderStatus = 'confirmed';
   String _statusMessage = 'Looking for a driver near you...';
   bool _driverFound = false;
+  bool _driverArrived = false; // Flag to prevent multiple arrival triggers
   String? _currentOrderId;
 
   @override
@@ -147,15 +79,33 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
     _setupAnimations();
     _initializeRealTimeTracking(); // ENTERPRISE UBER-LIKE TRACKING
     _initializeTracking();
-    _loadBikeEmojiMarker();
   }
 
   /// Initialize ENTERPRISE UBER-LIKE real-time tracking
   void _initializeRealTimeTracking() {
     _trackingService = OrderTrackingService.instance;
 
-    // Extract order ID from order data
+    // Extract order ID and driver details from order data
     _currentOrderId = widget.orderData?['id']?.toString();
+
+    // Get driver details passed from order status screen
+    final driverName = widget.orderData?['driver_name']?.toString();
+    final driverPhone = widget.orderData?['driver_phone']?.toString();
+    final driverId = widget.orderData?['driver_id']?.toString();
+
+    if (driverName != null && driverName.isNotEmpty) {
+      _driverName = driverName;
+      print('👤 Driver name from order: $_driverName');
+    }
+    if (driverPhone != null && driverPhone.isNotEmpty) {
+      _driverPhone = driverPhone;
+      print('📞 Driver phone from order: $_driverPhone');
+    }
+    if (driverId != null) {
+      _driverId = driverId;
+      _driverFound = true; // Driver was already accepted
+      print('🆔 Driver ID from order: $_driverId');
+    }
 
     if (_currentOrderId != null) {
       print('🎯 UBER-LIKE TRACKING: Starting real-time tracking for order: $_currentOrderId');
@@ -203,6 +153,14 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
           });
         }
       });
+
+      // Listen for REAL-TIME driver location updates from tracking service
+      _locationSubscription = _trackingService.locationUpdates.listen((locationUpdate) {
+        print('📍 REAL-TIME LOCATION: lat=${locationUpdate.lat}, lng=${locationUpdate.lng}, speed=${locationUpdate.speedKph}');
+        if (mounted) {
+          _handleRealTimeLocationUpdate(locationUpdate);
+        }
+      });
     } else {
       print('⚠️ No order ID found, using simulated tracking');
     }
@@ -242,11 +200,46 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
         _driverLatitude = driverUpdate.latitude!;
         _driverLongitude = driverUpdate.longitude!;
         _calculateDistance();
+        // Update the map marker with new position
+        _updateDriverMarker();
       }
 
       // Update ETA if available
       if (driverUpdate.estimatedArrival != null) {
         _deliveryMinutes = driverUpdate.estimatedArrival!.round();
+      }
+    });
+  }
+
+  /// Handle REAL-TIME driver location updates from tracking service
+  void _handleRealTimeLocationUpdate(DriverLocationUpdate location) {
+    setState(() {
+      // Update driver position with real coordinates
+      _driverLatitude = location.lat;
+      _driverLongitude = location.lng;
+      _driverFound = true;
+
+      // Calculate actual distance
+      final distanceMeters = Geolocator.distanceBetween(
+        _driverLatitude,
+        _driverLongitude,
+        _customerLatitude,
+        _customerLongitude,
+      );
+      _driverDistance = distanceMeters / 1000; // Convert to km
+
+      // Calculate REAL ETA based on actual speed
+      _deliveryMinutes = location.calculateEtaMinutes(_driverDistance).round();
+      if (_deliveryMinutes < 1) _deliveryMinutes = 1;
+
+      print('📊 Distance: ${_driverDistance.toStringAsFixed(2)} km, ETA: $_deliveryMinutes min, Speed: ${location.speedKph ?? 'N/A'} km/h');
+
+      // Update map marker with new position
+      _updateDriverMarker();
+
+      // Check if driver has arrived (within 100 meters)
+      if (distanceMeters <= 100) {
+        _onDriverArrived();
       }
     });
   }
@@ -262,6 +255,42 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
 
     setState(() {
       _driverDistance = distance / 1000; // Convert to kilometers
+    });
+
+    // Check if driver has arrived (within 100 meters)
+    if (distance <= 100) {
+      _onDriverArrived();
+    }
+  }
+
+  /// Called when driver arrives at customer location
+  void _onDriverArrived() {
+    // Prevent multiple calls
+    if (!mounted || _driverArrived) return;
+    _driverArrived = true;
+
+    print('🎉 Driver has arrived! Distance: ${_driverDistance * 1000} meters');
+
+    // Show arrival notification
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            const Icon(Icons.check_circle, color: Colors.white),
+            const SizedBox(width: 8),
+            Text('$_driverName has arrived!'),
+          ],
+        ),
+        backgroundColor: const Color(0xFF00AE04),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+
+    // Navigate to payment screen after showing the notification
+    Future.delayed(const Duration(seconds: 2), () {
+      if (mounted) {
+        _goToPaymentScreen();
+      }
     });
   }
 
@@ -282,11 +311,68 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
     );
   }
 
-  Future<void> _loadBikeEmojiMarker() async {
-    final BitmapDescriptor emojiMarker = await _createBikeEmojiMarker();
-    setState(() {
-      _bikeMarkerIcon = emojiMarker;
-    });
+  /// Called when Mapbox map is created
+  void _onMapCreated(MapboxMap mapboxMap) async {
+    _mapboxMap = mapboxMap;
+
+    // Create annotation manager for markers
+    _pointAnnotationManager = await mapboxMap.annotations.createPointAnnotationManager();
+
+    // Add markers for customer and driver
+    await _addMapMarkers();
+  }
+
+  /// Add markers to the map
+  Future<void> _addMapMarkers() async {
+    if (_pointAnnotationManager == null) return;
+
+    // Customer marker (green pin)
+    await _pointAnnotationManager!.create(
+      PointAnnotationOptions(
+        geometry: Point(
+          coordinates: Position(_customerLongitude, _customerLatitude),
+        ),
+        iconSize: 1.5,
+        iconImage: "marker-15", // Default Mapbox marker
+        textField: "You",
+        textOffset: [0, 1.5],
+        textSize: 12,
+      ),
+    );
+
+    // Driver marker (with motorcycle emoji)
+    await _pointAnnotationManager!.create(
+      PointAnnotationOptions(
+        geometry: Point(
+          coordinates: Position(_driverLongitude, _driverLatitude),
+        ),
+        iconSize: 1.5,
+        iconImage: "marker-15", // Default Mapbox marker
+        textField: "🏍️ Driver",
+        textOffset: [0, 1.5],
+        textSize: 12,
+      ),
+    );
+  }
+
+  /// Update driver marker position on map
+  Future<void> _updateDriverMarker() async {
+    if (_mapboxMap == null || _pointAnnotationManager == null) return;
+
+    // Clear and recreate markers with updated positions
+    await _pointAnnotationManager!.deleteAll();
+    await _addMapMarkers();
+
+    // Animate camera to driver position
+    await _mapboxMap!.flyTo(
+      CameraOptions(
+        center: Point(
+          coordinates: Position(_driverLongitude, _driverLatitude),
+        ),
+        zoom: 14.0,
+      ),
+      MapAnimationOptions(duration: 1000),
+    );
   }
 
   void _setupAnimations() {
@@ -352,12 +438,8 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
       _showMap = true;
     });
     _mapTransitionController.forward();
-    // Start the 10-second timer for payment screen AFTER map transition
-    Future.delayed(const Duration(seconds: 10), () {
-      if (mounted) {
-        _goToPaymentScreen();
-      }
-    });
+    // Don't auto-navigate to payment - wait for driver arrival
+    // Payment screen will be triggered when driver is within 50 meters of customer
   }
 
   void _calculateDriverPosition() {
@@ -420,7 +502,7 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
         return;
       }
 
-      Position position = await Geolocator.getCurrentPosition(
+      geo.Position position = await Geolocator.getCurrentPosition(
         desiredAccuracy: LocationAccuracy.high,
         timeLimit: const Duration(seconds: 10),
       );
@@ -443,7 +525,7 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
     }
   }
 
-  Future<void> _convertCoordinatesToAddress(Position position) async {
+  Future<void> _convertCoordinatesToAddress(geo.Position position) async {
     try {
       List<Placemark> placemarks = await placemarkFromCoordinates(
         position.latitude,
@@ -506,30 +588,25 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
   }
 
   void _startDeliveryCountdown() {
-    _deliveryTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (mounted) {
+    // NOTE: Real-time location updates from tracking service will override
+    // the ETA and distance calculations. This countdown is now just a fallback
+    // visual indicator when real tracking data is not yet available.
+    _deliveryTimer = Timer.periodic(const Duration(seconds: 30), (timer) {
+      // Only decrement if we haven't received real location updates recently
+      // The real ETA is calculated in _handleRealTimeLocationUpdate()
+      if (mounted && !_trackingService.isTrackingConnected) {
         setState(() {
           if (_deliveryMinutes > 1) {
             _deliveryMinutes--;
-            // Simulate driver getting closer
-            if (_driverDistance > 0.1) {
-              _driverDistance = (_driverDistance - 0.2).clamp(0.0, 10.0);
-            }
-          } else {
-            _deliveryMinutes = 1;
-            timer.cancel();
           }
         });
       }
     });
-    // The 10-second delay for payment screen is now handled in _transitionToMap
   }
 
-  // Replace with the actual driver phone number
-  final String driverPhoneNumber = '+254712345678';
-
   void _makeCall() async {
-    final Uri url = Uri(scheme: 'tel', path: driverPhoneNumber);
+    final phoneToCall = _driverPhone ?? '+254722222222'; // Use driver phone or fallback
+    final Uri url = Uri(scheme: 'tel', path: phoneToCall);
     if (await canLaunchUrl(url)) {
       await launchUrl(url);
     } else {
@@ -588,6 +665,7 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
     // ENTERPRISE UBER-LIKE CLEANUP
     _orderStatusSubscription?.cancel();
     _driverUpdateSubscription?.cancel();
+    _locationSubscription?.cancel();
     _connectionSubscription?.cancel();
     _trackingService.stopTracking();
 
@@ -1033,36 +1111,22 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(screenHeight * 0.025),
-              child: GoogleMap(
-                initialCameraPosition: CameraPosition(
-                  target: LatLng(_customerLatitude, _customerLongitude),
-                  zoom: 15,
+              child: MapWidget(
+                key: const ValueKey("mapWidget"),
+                mapOptions: MapOptions(
+                  pixelRatio: MediaQuery.of(context).devicePixelRatio,
                 ),
-                markers: {
-                  Marker(
-                    markerId: const MarkerId('customer'),
-                    position: LatLng(_customerLatitude, _customerLongitude),
-                    infoWindow: const InfoWindow(title: 'You'),
-                  ),
-                  Marker(
-                    markerId: const MarkerId('driver'),
-                    position: LatLng(_driverLatitude, _driverLongitude),
-                    infoWindow: const InfoWindow(title: 'Driver'),
-                    icon: _bikeMarkerIcon ??
-                        BitmapDescriptor.defaultMarkerWithHue(
-                            BitmapDescriptor.hueGreen),
-                  ),
-                },
-                onMapCreated: (controller) {
-                  _mapController = controller;
-                  _mapController.animateCamera(
-                    CameraUpdate.newLatLng(
-                      LatLng(_customerLatitude, _customerLongitude),
+                cameraOptions: CameraOptions(
+                  center: Point(
+                    coordinates: Position(
+                      _customerLongitude,
+                      _customerLatitude,
                     ),
-                  );
-                },
-                myLocationEnabled: true,
-                myLocationButtonEnabled: true,
+                  ),
+                  zoom: 14.0,
+                ),
+                styleUri: MapboxStyles.MAPBOX_STREETS,
+                onMapCreated: _onMapCreated,
               ),
             ),
           ),
@@ -1240,65 +1304,3 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
   }
 }
 
-// Custom painter to draw map-like roads and areas (kept from original for visual effect)
-class MapPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint();
-
-    // Draw roads
-    paint.color = const Color(0xFFBDBDBD);
-    paint.strokeWidth = 3;
-    paint.style = PaintingStyle.stroke;
-
-    // Main roads
-    final path = Path();
-    path.moveTo(0, size.height * 0.3);
-    path.quadraticBezierTo(size.width * 0.3, size.height * 0.4,
-        size.width * 0.6, size.height * 0.2);
-    path.quadraticBezierTo(
-        size.width * 0.8, size.height * 0.1, size.width, size.height * 0.4);
-    canvas.drawPath(path, paint);
-
-    // Secondary road
-    final path2 = Path();
-    path2.moveTo(size.width * 0.2, size.height * 0.8);
-    path2.quadraticBezierTo(size.width * 0.5, size.height * 0.7,
-        size.width * 0.8, size.height * 0.9);
-    canvas.drawPath(path2, paint);
-
-    // Draw some "blocks"
-    paint.style = PaintingStyle.fill;
-    paint.color = const Color(0xFFE0E0E0);
-    canvas.drawRect(
-        Rect.fromLTWH(size.width * 0.1, size.height * 0.1, 40, 40), paint);
-    canvas.drawRect(
-        Rect.fromLTWH(size.width * 0.7, size.height * 0.3, 30, 30), paint);
-    canvas.drawRect(
-        Rect.fromLTWH(size.width * 0.5, size.height * 0.7, 35, 35), paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-// Helper function to create a bike emoji marker for Google Maps
-Future<BitmapDescriptor> _createBikeEmojiMarker() async {
-  final PictureRecorder recorder = PictureRecorder();
-  final Canvas canvas = Canvas(recorder);
-  final TextPainter textPainter = TextPainter(
-    text: const TextSpan(
-      text: '🚲', // Bike emoji
-      style: TextStyle(fontSize: 32),
-    ),
-    textDirection: TextDirection.ltr,
-  );
-  textPainter.layout();
-  textPainter.paint(canvas, Offset.zero);
-  final img = await recorder.endRecording().toImage(
-        textPainter.width.toInt(),
-        textPainter.height.toInt(),
-      );
-  final data = await img.toByteData(format: ImageByteFormat.png);
-  return BitmapDescriptor.fromBytes(data!.buffer.asUint8List());
-}

@@ -14,7 +14,7 @@ class ProductService {
     try {
       final response = await _apiService.get(
         ApiConfig.getProfileUrl(ApiConfig.catalogBrandsEndpoint),
-        requiresAuth: false, // Public endpoint
+        requiresAuth: false, // Public reference data
       );
 
       if (response['data'] != null) {
@@ -35,7 +35,7 @@ class ProductService {
     try {
       final response = await _apiService.get(
         ApiConfig.getProfileUrl(ApiConfig.catalogSizesEndpoint),
-        requiresAuth: false, // Public endpoint
+        requiresAuth: false, // Public reference data
       );
 
       if (response['data'] != null) {
@@ -51,7 +51,8 @@ class ProductService {
     }
   }
 
-  /// Get all products or products filtered by brand
+  /// Get all products filtered by customer's vendor
+  /// Multi-vendor architecture: Only returns products from the customer's assigned vendor
   Future<List<Product>> getProducts({String? brandId}) async {
     try {
       String url = ApiConfig.getProfileUrl(ApiConfig.catalogProductsEndpoint);
@@ -61,7 +62,7 @@ class ProductService {
 
       final response = await _apiService.get(
         url,
-        requiresAuth: false, // Public endpoint
+        requiresAuth: true, // REQUIRED: Filters by customer's vendor (tenant_id)
       );
 
       if (response['data'] != null) {
@@ -77,12 +78,12 @@ class ProductService {
     }
   }
 
-  /// Get a specific product by ID
+  /// Get a specific product by ID (filtered by customer's vendor)
   Future<Product?> getProductById(String productId) async {
     try {
       final response = await _apiService.get(
         '${ApiConfig.getProfileUrl(ApiConfig.catalogProductsEndpoint)}/$productId',
-        requiresAuth: false, // Public endpoint
+        requiresAuth: true, // REQUIRED: Ensures product belongs to customer's vendor
       );
 
       if (response['data'] != null) {

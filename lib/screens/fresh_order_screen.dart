@@ -7,6 +7,7 @@ import 'order_status_screen.dart';
 // Core imports
 import '../core/services/product_service.dart';
 import '../core/services/order_service.dart';
+import '../core/services/address_service.dart';
 import '../core/utils/intelligent_error_handler.dart';
 import '../core/utils/snackbar_helper.dart';
 import '../core/theme/app_colors.dart';
@@ -778,24 +779,32 @@ class _PlaceFreshOrderScreenState extends State<PlaceFreshOrderScreen>
     setState(() {
       isPlacingOrder = true;
     });
-    
+
     try {
       final product = selectedProduct!;
-      
-      // Create real order via API
-      final orderResponse = await _orderService.createOrder(
-        gasType: '${product.brandName} Gas',
-        gasWeight: product.sizeName,
-        price: product.basePrice,
-        deliveryFee: product.deliveryFee,
-        deliveryAddress: addressController.text,
-        notes: notesController.text.trim().isNotEmpty ? notesController.text.trim() : null,
+
+      // Get or create address
+      final addressService = AddressService();
+      final addressId = await addressService.getOrCreateDefaultAddress(
+        fullAddress: addressController.text,
       );
-      
+
+      // Create real order via API using new format
+      final orderResponse = await _orderService.createOrder(
+        productId: product.id,
+        customerAddressId: addressId,
+        quantity: 1,
+        paymentMethod: 'CASH',
+        deliveryNotes: notesController.text.trim().isNotEmpty
+          ? notesController.text.trim()
+          : null,
+        urgencyLevel: 'normal',
+      );
+
       setState(() {
         isPlacingOrder = false;
       });
-      
+
       if (orderResponse.success) {
         SnackBarHelper.showCustom(
           context,
@@ -804,9 +813,8 @@ class _PlaceFreshOrderScreenState extends State<PlaceFreshOrderScreen>
           icon: Icons.check_circle,
           duration: const Duration(seconds: 3),
         );
-        
+
         // Navigate to order status screen to show order progression until driver accepts
-        print('🔧 FRESH ORDER: Using backend order ID: ${orderResponse.order?.id}');
         Navigator.push(
           context,
           MaterialPageRoute(
@@ -837,7 +845,7 @@ class _PlaceFreshOrderScreenState extends State<PlaceFreshOrderScreen>
       setState(() {
         isPlacingOrder = false;
       });
-      
+
       IntelligentErrorHandler.handleError(
         context,
         'Failed to place order: $e',

@@ -617,25 +617,31 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
     // Get current location for delivery
     String deliveryAddress = await _getDeliveryAddress();
 
-    // Create real order via API - OrderService now never throws exceptions
-    final orderService = OrderService();
-    final orderResponse = await orderService.createOrder(
-      gasType: '${_productData!['brand']} Gas',
-      gasWeight: _productData!['weight']?.toString() ?? '6kg',
-      price: (_productData!['price'] ?? 0.0).toDouble(),
-      deliveryFee: 5000.0, // Standard delivery fee
-      deliveryAddress: deliveryAddress,
-      notes: _noteController.text.trim().isNotEmpty ? _noteController.text.trim() : null,
-    );
-
+    // TODO: QR code ordering requires product_id lookup by brand+weight
+    // This feature is temporarily disabled pending product lookup implementation
     _setLoading(false);
 
+    _showError('QR code ordering is being updated. Please use the home screen to place orders.');
+    Navigator.of(context).pop();
+    return;
+
+    // Create real order via API - OrderService now never throws exceptions
+    // final orderService = OrderService();
+    // final orderResponse = await orderService.createOrder(
+    //   productId: productId, // TODO: Need to lookup product by brand+weight
+    //   customerAddressId: addressId, // TODO: Need customer address
+    //   quantity: 1,
+    //   paymentMethod: 'CASH',
+    //   deliveryNotes: _noteController.text.trim().isNotEmpty ? _noteController.text.trim() : null,
+    //   urgencyLevel: 'normal',
+    // );
+
     // Handle the response - OrderService guarantees this will never throw
-    if (orderResponse.success) {
-      _handleOrderSuccess(orderResponse);
-    } else {
-      _handleOrderFailure(orderResponse);
-    }
+    // if (orderResponse.success) {
+    //   _handleOrderSuccess(orderResponse);
+    // } else {
+    //   _handleOrderFailure(orderResponse);
+    // }
   }
 
   void _setLoading(bool loading) {

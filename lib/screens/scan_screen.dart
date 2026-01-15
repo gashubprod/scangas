@@ -187,40 +187,17 @@ class _ScanScreenState extends State<ScanScreen>
   }
   
   void _reorderSpecificItem(Map<String, dynamic> order) async {
-    ErrorHandler.showSuccess(
-      context, 
-      'Reordering ${order['gasType']} ${order['gasWeight']}...'
+    // TODO: Reorder functionality requires product_id and customer_address_id
+    // These fields are not currently stored in OrderHistoryItem model
+    // For now, redirect users to fresh order screen
+    ErrorHandler.showInfo(
+      context,
+      'Please create a new order from the home screen.'
     );
-    
-    try {
-      // Create a new order with the same details
-      final response = await _orderService.createOrder(
-        gasType: order['gasType'],
-        gasWeight: order['gasWeight'],
-        price: order['price'],
-        deliveryFee: order['deliveryFee'] ?? 150.0,
-        deliveryAddress: order['location'],
-        notes: 'Reorder of ${order['id']}',
-      );
-      
-      if (response.success) {
-        ErrorHandler.showSuccess(
-          context,
-          'Order placed successfully! You can track it in your order history.'
-        );
-        // Refresh order history to show the new order
-        _loadOrderHistory();
-      } else {
-        ErrorHandler.showError(
-          context,
-          response.message ?? 'Failed to place order. Please try again.'
-        );
-      }
-    } catch (e) {
-      ErrorHandler.showError(
-        context,
-        'Failed to place order. Please try again later.'
-      );
+
+    // Navigate to home screen for fresh order
+    if (mounted) {
+      Navigator.of(context).pushReplacementNamed('/');
     }
   }
   

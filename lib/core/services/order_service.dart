@@ -33,23 +33,23 @@ class OrderService {
     }
   }
 
-  /// Create a new order
+  /// Create a new order (API spec compliant)
   Future<OrderResponse> createOrder({
-    required String gasType,
-    required String gasWeight,
-    required double price,
-    required double deliveryFee,
-    required String deliveryAddress,
-    String? notes,
+    required String productId,
+    required String customerAddressId,
+    int quantity = 1,
+    String paymentMethod = 'CASH',
+    String? deliveryNotes,
+    String urgencyLevel = 'normal',
   }) async {
     try {
       final requestData = {
-        'gas_type': gasType,
-        'gas_weight': gasWeight,
-        'price': price,
-        'delivery_fee': deliveryFee,
-        'delivery_address': deliveryAddress,
-        'notes': notes,
+        'customer_address_id': customerAddressId,
+        'product_id': productId,
+        'quantity': quantity,
+        'payment_method': paymentMethod,
+        'delivery_notes': deliveryNotes,
+        'urgency_level': urgencyLevel,
       };
 
       final response = await _apiService.post(

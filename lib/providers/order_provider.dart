@@ -44,14 +44,14 @@ class OrderProvider with ChangeNotifier {
     }
   }
 
-  /// Create a new order
+  /// Create a new order (API spec compliant)
   Future<OrderResponse> createOrder({
-    required String gasType,
-    required String gasWeight,
-    required double price,
-    required double deliveryFee,
-    required String deliveryAddress,
-    String? notes,
+    required String productId,
+    required String customerAddressId,
+    int quantity = 1,
+    String paymentMethod = 'CASH',
+    String? deliveryNotes,
+    String urgencyLevel = 'normal',
   }) async {
     _isCreatingOrder = true;
     _clearError();
@@ -59,12 +59,12 @@ class OrderProvider with ChangeNotifier {
 
     try {
       final response = await _orderService.createOrder(
-        gasType: gasType,
-        gasWeight: gasWeight,
-        price: price,
-        deliveryFee: deliveryFee,
-        deliveryAddress: deliveryAddress,
-        notes: notes,
+        productId: productId,
+        customerAddressId: customerAddressId,
+        quantity: quantity,
+        paymentMethod: paymentMethod,
+        deliveryNotes: deliveryNotes,
+        urgencyLevel: urgencyLevel,
       );
 
       if (response.success && response.order != null) {
@@ -90,14 +90,19 @@ class OrderProvider with ChangeNotifier {
   }
 
   /// Reorder a previous order
-  Future<OrderResponse> reorder(OrderHistoryItem order) async {
+  /// Note: This requires product_id and address_id which may not be in OrderHistoryItem
+  /// Consider updating OrderHistoryItem model to include these fields
+  Future<OrderResponse> reorder(OrderHistoryItem order, {
+    required String productId,
+    required String customerAddressId,
+  }) async {
     return createOrder(
-      gasType: order.gasType,
-      gasWeight: order.gasWeight,
-      price: order.price,
-      deliveryFee: order.deliveryFee,
-      deliveryAddress: order.deliveryAddress,
-      notes: 'Reorder of ${order.id}',
+      productId: productId,
+      customerAddressId: customerAddressId,
+      quantity: 1,
+      paymentMethod: 'CASH',
+      deliveryNotes: 'Reorder of ${order.id}',
+      urgencyLevel: 'normal',
     );
   }
 

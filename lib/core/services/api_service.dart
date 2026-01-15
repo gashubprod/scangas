@@ -5,6 +5,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
 import '../utils/error_handler.dart';
 
+// Forward declaration - will be set by AuthService
+typedef SilentReAuthCallback = Future<bool> Function();
+
 /// Base API service class for making HTTP requests
 class ApiService {
   static final ApiService _instance = ApiService._internal();
@@ -17,6 +20,14 @@ class ApiService {
   bool _isRefreshingToken = false;
   static const String _tokenKey = 'auth_token';
   static const String _refreshTokenKey = 'refresh_token';
+
+  // Callback for silent re-authentication (set by AuthService)
+  SilentReAuthCallback? _silentReAuthCallback;
+
+  /// Set the silent re-auth callback (called by AuthService)
+  void setSilentReAuthCallback(SilentReAuthCallback callback) {
+    _silentReAuthCallback = callback;
+  }
 
   Future<void> initialize() async {
     _client = http.Client();
@@ -114,9 +125,20 @@ class ApiService {
       }
     } catch (e) {
       print('🔄 Token refresh exception: $e');
-      // Clear tokens if refresh fails
+
+      // Try silent re-authentication as fallback
+      if (_silentReAuthCallback != null) {
+        print('🔄 Attempting silent re-authentication...');
+        final success = await _silentReAuthCallback!();
+        if (success) {
+          print('🔄 Silent re-auth successful');
+          return; // Token is now valid
+        }
+      }
+
+      // Clear tokens if all fails
       await clearAuthToken();
-      throw e;
+      rethrow;
     } finally {
       _isRefreshingToken = false;
     }

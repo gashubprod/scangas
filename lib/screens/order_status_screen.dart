@@ -123,12 +123,18 @@ class _OrderStatusScreenState extends State<OrderStatusScreen>
         return;
       }
 
-      // FIXED: Use new customer order status endpoint (no auth required)
+      // Use customer order status endpoint - auth required for /v1 routes
+      final url = '${ApiConfig.dispatchServiceUrl}/v1/order-status/$orderId';
+      final headers = {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $authToken',
+      };
+      print('📡 Making request to: $url');
+      print('📡 With Authorization header: Bearer ${authToken.substring(0, 20)}...');
+
       final response = await http.get(
-        Uri.parse('${ApiConfig.dispatchServiceUrl}/v1/order-status/$orderId'),
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        Uri.parse(url),
+        headers: headers,
       );
 
       print('📡 API Response status: ${response.statusCode}');
@@ -150,12 +156,17 @@ class _OrderStatusScreenState extends State<OrderStatusScreen>
 
             // Extract driver info if available
             final driverInfo = data['driver_info'] as Map<String, dynamic>?;
-            final driverName = driverInfo?['driver_id']?.toString() ?? 'Driver';
+            final driverId = driverInfo?['driver_id']?.toString();
 
-            _onDriverAccepted(
-              'Driver has accepted your order!',
-              driverName: driverName
-            );
+            // Fetch full driver details from profile service
+            if (driverId != null) {
+              await _fetchDriverDetailsAndNavigate(driverId);
+            } else {
+              _onDriverAccepted(
+                'Driver has accepted your order!',
+                driverName: 'Your Driver'
+              );
+            }
           } else {
             print('📡 Order status: $orderStatus (not accepted yet)');
           }
@@ -396,6 +407,55 @@ class _OrderStatusScreenState extends State<OrderStatusScreen>
       setState(() {
         _statusDescription = 'Driver ${driverUpdate.driverName} is reviewing your order...';
       });
+    }
+  }
+
+  /// Fetch full driver details from profile service and navigate
+  Future<void> _fetchDriverDetailsAndNavigate(String driverId) async {
+    try {
+      print('🔍 Fetching driver details for: $driverId');
+
+      final authToken = await _getAuthToken();
+      if (authToken.isEmpty) {
+        _onDriverAccepted('Driver has accepted your order!', driverName: 'Your Driver');
+        return;
+      }
+
+      // Fetch driver profile from profile service
+      final url = '${ApiConfig.profileServiceUrl}/v1/users/$driverId';
+      final response = await http.get(
+        Uri.parse(url),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $authToken',
+        },
+      ).timeout(const Duration(seconds: 10));
+
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        final driverName = data['full_name']?.toString() ?? data['name']?.toString() ?? 'Your Driver';
+        final driverPhone = data['phone']?.toString();
+
+        print('✅ Got driver details: $driverName, $driverPhone');
+
+        // Store driver details in orderData to pass to tracking screen
+        widget.orderData['driver_name'] = driverName;
+        widget.orderData['driver_phone'] = driverPhone;
+        widget.orderData['driver_id'] = driverId;
+
+        _onDriverAccepted(
+          'Driver $driverName has accepted your order!',
+          driverName: driverName,
+        );
+      } else {
+        print('⚠️ Failed to fetch driver details: ${response.statusCode}');
+        widget.orderData['driver_id'] = driverId;
+        _onDriverAccepted('Driver has accepted your order!', driverName: 'Your Driver');
+      }
+    } catch (e) {
+      print('❌ Error fetching driver details: $e');
+      widget.orderData['driver_id'] = driverId;
+      _onDriverAccepted('Driver has accepted your order!', driverName: 'Your Driver');
     }
   }
 
@@ -1008,16 +1068,20 @@ class _OrderStatusScreenState extends State<OrderStatusScreen>
     _pulseController.dispose();
     _progressController.dispose();
     _fadeController.dispose();
-    
+
     // Clean up timers
     _statusTimer?.cancel();
     _simulationTimer?.cancel();
-    
-    // Clean up tracking service
+
+    // Clean up tracking service subscriptions (but don't stop tracking if navigating to driver screen)
     _orderStatusSubscription?.cancel();
     _driverUpdateSubscription?.cancel();
-    _trackingService.stopTracking();
-    
+    // Only stop tracking if we're not navigating to driver tracking screen (driver was accepted)
+    if (!_driverAccepted) {
+      _trackingService.stopTracking();
+    }
+    // If driver was accepted, DriverTrackingScreen will handle the tracking
+
     super.dispose();
   }
 }

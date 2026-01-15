@@ -16,6 +16,8 @@ class AuthService {
   final ApiService _apiService = ApiService();
   User? _currentUser;
   static const String _userKey = 'current_user';
+  static const String _phoneKey = 'stored_phone';
+  static const String _nameKey = 'stored_name';
 
   /// Get current auth token
   String? get authToken => _apiService.authToken;
@@ -272,6 +274,133 @@ class AuthService {
     } catch (e) {
       // Ignore errors clearing user data
     }
+  }
+
+  /// Store phone number for silent re-authentication
+  Future<void> storePhoneNumber(String phone, {String? name}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_phoneKey, phone);
+      if (name != null) {
+        await prefs.setString(_nameKey, name);
+      }
+    } catch (e) {
+      // Ignore errors
+    }
+  }
+
+  /// Get stored phone number
+  Future<String?> getStoredPhone() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getString(_phoneKey);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /// Get stored name
+  Future<String?> getStoredName() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getString(_nameKey);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /// Silent re-authentication using stored phone (for dev mode with debug_otp)
+  /// This is called automatically when refresh token expires
+  Future<bool> silentReAuthenticate() async {
+    try {
+      final storedPhone = await getStoredPhone();
+      if (storedPhone == null) {
+        print('🔑 No stored phone for silent re-auth');
+        return false;
+      }
+
+      print('🔑 Attempting silent re-authentication for $storedPhone');
+
+      // Step 1: Call login to get OTP sent (in dev mode, debug_otp is returned)
+      final loginResponse = await _apiService.post(
+        ApiConfig.getAuthUrl(ApiConfig.loginEndpoint),
+        {'phone': storedPhone},
+        requiresAuth: false,
+      );
+
+      // Check if we got tokens directly (some login flows return tokens immediately)
+      if (loginResponse['access_token'] != null) {
+        await _apiService.setAuthToken(loginResponse['access_token']);
+        if (loginResponse['refresh_token'] != null) {
+          await _apiService.setRefreshToken(loginResponse['refresh_token']);
+        }
+        print('🔑 Silent re-auth successful (direct token)');
+        return true;
+      }
+
+      // Check for debug_otp in response (dev mode)
+      final debugOtp = loginResponse['debug_otp']?.toString() ??
+                       loginResponse['otp']?.toString();
+
+      if (debugOtp != null && debugOtp.isNotEmpty) {
+        print('🔑 Got debug OTP, auto-verifying...');
+
+        // Step 2: Auto-verify with debug OTP
+        final verifyResponse = await _apiService.post(
+          ApiConfig.getAuthUrl(ApiConfig.verifyOtpEndpoint),
+          {
+            'phone': storedPhone,
+            'otp': debugOtp,
+          },
+          requiresAuth: false,
+        );
+
+        // Extract tokens from verify response
+        final data = verifyResponse['data'] is Map<String, dynamic>
+            ? verifyResponse['data'] as Map<String, dynamic>
+            : null;
+        final accessToken = data?['access_token']?.toString() ??
+                           verifyResponse['access_token']?.toString();
+        final refreshToken = data?['refresh_token']?.toString() ??
+                            verifyResponse['refresh_token']?.toString();
+
+        if (accessToken != null) {
+          await _apiService.setAuthToken(accessToken);
+          if (refreshToken != null) {
+            await _apiService.setRefreshToken(refreshToken);
+          }
+          print('🔑 Silent re-auth successful via OTP verification');
+          return true;
+        }
+      }
+
+      print('🔑 Silent re-auth failed - no debug_otp available');
+      return false;
+    } catch (e) {
+      print('🔑 Silent re-auth error: $e');
+      return false;
+    }
+  }
+
+  /// Ensure we have a valid token, attempting silent re-auth if needed
+  Future<bool> ensureValidToken() async {
+    // Check if we already have a valid token
+    if (_apiService.hasValidToken) {
+      return true;
+    }
+
+    // Try to refresh using refresh token
+    if (_apiService.refreshToken != null) {
+      try {
+        await refreshToken(_apiService.refreshToken!);
+        return true;
+      } catch (e) {
+        print('🔑 Refresh token failed, trying silent re-auth...');
+      }
+    }
+
+    // Try silent re-authentication
+    return await silentReAuthenticate();
   }
 }
 

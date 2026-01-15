@@ -1,11 +1,13 @@
 import 'dart:convert';
 import 'dart:async';
+import 'package:http/http.dart' as http;
 import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../config/api_config.dart';
 import '../utils/logger.dart';
 import 'auth_service.dart';
+import 'api_service.dart';
 
 /// Real-time order tracking service for customers
 /// Listens for driver acceptance, pickup, delivery status updates
@@ -16,48 +18,83 @@ class OrderTrackingService {
   OrderTrackingService._internal();
 
   final AuthService _authService = AuthService.instance;
-  
-  // WebSocket connection
+  final ApiService _apiService = ApiService();
+
+  // WebSocket connection for dispatch service (order status)
   WebSocketChannel? _wsChannel;
   StreamSubscription? _wsSubscription;
-  
+
+  // WebSocket connection for tracking service (driver location)
+  WebSocketChannel? _trackingWsChannel;
+  StreamSubscription? _trackingWsSubscription;
+
   // Stream controllers for different order events
-  final StreamController<OrderStatusUpdate> _orderStatusController = 
+  final StreamController<OrderStatusUpdate> _orderStatusController =
       StreamController<OrderStatusUpdate>.broadcast();
-  final StreamController<DriverUpdate> _driverUpdateController = 
+  final StreamController<DriverUpdate> _driverUpdateController =
       StreamController<DriverUpdate>.broadcast();
-  final StreamController<String> _connectionController = 
+  final StreamController<DriverLocationUpdate> _locationUpdateController =
+      StreamController<DriverLocationUpdate>.broadcast();
+  final StreamController<String> _connectionController =
       StreamController<String>.broadcast();
 
   // Connection state
   bool _isConnected = false;
+  bool _isTrackingConnected = false;
+  bool _isPollingActive = false;
   String? _currentOrderId;
   Timer? _reconnectTimer;
   Timer? _heartbeatTimer;
+  Timer? _locationPollTimer;
 
   // Streams
   Stream<OrderStatusUpdate> get orderStatusUpdates => _orderStatusController.stream;
   Stream<DriverUpdate> get driverUpdates => _driverUpdateController.stream;
+  Stream<DriverLocationUpdate> get locationUpdates => _locationUpdateController.stream;
   Stream<String> get connectionStatus => _connectionController.stream;
-  
+
   bool get isConnected => _isConnected;
+  bool get isTrackingConnected => _isTrackingConnected;
   String? get currentOrderId => _currentOrderId;
 
   /// Start tracking a specific order
   Future<void> startTracking(String orderId) async {
+    _currentOrderId = orderId;
+
+    // CRITICAL: Start location polling FIRST - this is the reliable fallback
+    // WebSocket connections may fail but polling should always work
+    _startLocationPolling();
+    print('🔄 Started tracking order: $orderId');
+
+    // Try to connect WebSockets (non-blocking, failures are handled internally)
     try {
-      _currentOrderId = orderId;
       await _connectWebSocket();
-      print('🔄 Started tracking order: $orderId');
     } catch (e) {
-      print('❌ Failed to start tracking order: $e');
+      print('⚠️ Dispatch WebSocket connection failed: $e (polling continues)');
+    }
+
+    try {
+      await _connectTrackingWebSocket();
+    } catch (e) {
+      print('⚠️ Tracking WebSocket connection failed: $e (polling continues)');
     }
   }
 
   /// Stop tracking current order
-  Future<void> stopTracking() async {
+  /// If newOrderId is provided, only stop if it matches (prevents race conditions during navigation)
+  Future<void> stopTracking({String? onlyIfOrderId}) async {
+    // If onlyIfOrderId is specified, only stop if we're tracking that specific order
+    // This prevents the old screen from stopping tracking that the new screen started
+    if (onlyIfOrderId != null && _currentOrderId != onlyIfOrderId) {
+      print('🛑 Skip stopTracking - different order now tracked: $_currentOrderId vs $onlyIfOrderId');
+      return;
+    }
+
     _currentOrderId = null;
+    _isPollingActive = false; // Stop the polling loop
+    _locationPollTimer?.cancel();
     await _disconnectWebSocket();
+    await _disconnectTrackingWebSocket();
     print('🛑 Stopped order tracking');
   }
 
@@ -74,6 +111,7 @@ class OrderTrackingService {
       }
 
       // Create WebSocket URL for order tracking - DIRECT DISPATCH SERVICE CALL
+      // Endpoint: /ws/customer/order/{orderID} per dispatch-service router.go:80
       final wsUrl = '${ApiConfig.dispatchServiceUrl.replaceFirst('https:', 'wss:')}/ws/customer/order/$_currentOrderId';
 
       // Use proper headers for direct service call (no API key needed)
@@ -410,11 +448,176 @@ class OrderTrackingService {
     _reconnectTimer?.cancel();
   }
 
+  // ============== TRACKING SERVICE INTEGRATION ==============
+
+  /// Connect to tracking service WebSocket for real-time driver location
+  Future<void> _connectTrackingWebSocket() async {
+    try {
+      if (_trackingWsChannel != null) {
+        await _disconnectTrackingWebSocket();
+      }
+
+      if (_currentOrderId == null) {
+        print('❌ Cannot connect tracking: No order ID specified');
+        return;
+      }
+
+      // Create WebSocket URL for tracking service
+      final wsUrl = '${ApiConfig.trackingServiceUrl.replaceFirst('https:', 'wss:')}/ws/track?order_id=$_currentOrderId';
+      final headers = ApiConfig.getWebSocketHeaders(_authService.authToken);
+
+      print('📍 Connecting to Tracking WebSocket: $wsUrl');
+      _trackingWsChannel = IOWebSocketChannel.connect(wsUrl, headers: headers);
+
+      _trackingWsSubscription = _trackingWsChannel!.stream.listen(
+        _handleTrackingMessage,
+        onDone: () {
+          print('📍 Tracking WebSocket disconnected');
+          _isTrackingConnected = false;
+        },
+        onError: (error) {
+          print('📍 Tracking WebSocket error: $error');
+          _isTrackingConnected = false;
+        },
+        cancelOnError: false,
+      );
+
+      _isTrackingConnected = true;
+      print('✅ Tracking WebSocket connected');
+    } catch (e) {
+      print('❌ Failed to connect tracking WebSocket: $e');
+    }
+  }
+
+  /// Handle tracking service messages
+  void _handleTrackingMessage(dynamic data) {
+    try {
+      final message = jsonDecode(data.toString()) as Map<String, dynamic>;
+      final type = message['type'] as String?;
+
+      print('📍 Tracking message: $type');
+
+      if (type == 'location') {
+        final location = DriverLocationUpdate.fromJson(message);
+        _locationUpdateController.add(location);
+        print('📍 Driver location: ${location.lat}, ${location.lng} @ ${location.speedKph} km/h');
+      }
+    } catch (e) {
+      print('❌ Failed to handle tracking message: $e');
+    }
+  }
+
+  /// Disconnect tracking WebSocket
+  Future<void> _disconnectTrackingWebSocket() async {
+    _trackingWsSubscription?.cancel();
+    await _trackingWsChannel?.sink.close();
+    _trackingWsChannel = null;
+    _isTrackingConnected = false;
+  }
+
+  /// Start polling for driver location (fallback when WebSocket fails)
+  void _startLocationPolling() {
+    print('📍 Starting location polling for order: $_currentOrderId');
+    _locationPollTimer?.cancel();
+    _isPollingActive = true;
+
+    // Start the polling loop immediately using Timer to ensure it runs in the event loop
+    print('📍 Scheduling poll loop, _isPollingActive=$_isPollingActive');
+    Timer.run(() {
+      print('📍 Timer.run executing, calling _pollLocationLoop');
+      _pollLocationLoop();
+    });
+  }
+
+  /// Recursive polling loop using Future.delayed (more reliable than Timer.periodic with async)
+  Future<void> _pollLocationLoop() async {
+    if (!_isPollingActive || _currentOrderId == null) {
+      print('📍 Location polling stopped');
+      return;
+    }
+
+    try {
+      print('📍 Polling location for order: $_currentOrderId');
+      final location = await getLastDriverLocation(_currentOrderId!);
+      if (location != null) {
+        print('📍 Got location: ${location.lat}, ${location.lng}');
+        _locationUpdateController.add(location);
+      } else {
+        print('📍 No location data yet');
+      }
+    } catch (e) {
+      print('📍 Location poll error: $e');
+    }
+
+    // Schedule next poll after 5 seconds if still active
+    if (_isPollingActive && _currentOrderId != null) {
+      await Future.delayed(const Duration(seconds: 5));
+      _pollLocationLoop(); // Recursive call
+    }
+  }
+
+  /// Get last known driver location via HTTP
+  Future<DriverLocationUpdate?> getLastDriverLocation(String orderId) async {
+    try {
+      final url = ApiConfig.getTrackingUrl('/v1/tracking/orders/$orderId/last');
+      final token = _authService.authToken;
+      print('📍 Auth token for tracking: ${token != null ? "${token.substring(0, 20)}..." : "NULL"}');
+      final headers = ApiConfig.getAuthHeaders(token);
+
+      print('📍 Fetching location from: $url');
+      final response = await http.get(Uri.parse(url), headers: headers)
+          .timeout(const Duration(seconds: 10));
+
+      print('📍 Location API response: ${response.statusCode} - ${response.body}');
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return DriverLocationUpdate.fromJson(data);
+      } else if (response.statusCode == 404) {
+        // No location yet - driver hasn't started tracking
+        return null;
+      } else {
+        print('📍 Get location failed: ${response.statusCode}');
+        return null;
+      }
+    } catch (e) {
+      print('📍 Get location error: $e');
+      return null;
+    }
+  }
+
+  /// Get driver tracking path/history
+  Future<List<DriverLocationUpdate>> getDriverPath(String orderId, {DateTime? since}) async {
+    try {
+      var url = ApiConfig.getTrackingUrl('/v1/tracking/orders/$orderId/path');
+      if (since != null) {
+        url += '?since=${since.toIso8601String()}';
+      }
+
+      final headers = ApiConfig.getAuthHeaders(_authService.authToken);
+      final response = await http.get(Uri.parse(url), headers: headers)
+          .timeout(const Duration(seconds: 10));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final path = data['path'] as List<dynamic>? ?? [];
+        return path.map((p) => DriverLocationUpdate.fromJson(p)).toList();
+      }
+      return [];
+    } catch (e) {
+      print('📍 Get path error: $e');
+      return [];
+    }
+  }
+
   /// Dispose resources
   void dispose() {
+    _locationPollTimer?.cancel();
     _disconnectWebSocket();
+    _disconnectTrackingWebSocket();
     _orderStatusController.close();
     _driverUpdateController.close();
+    _locationUpdateController.close();
     _connectionController.close();
   }
 }
@@ -489,5 +692,49 @@ class DriverUpdate {
       vehicleInfo: json['vehicle_info']?.toString(),
       driverRating: json['driver_rating']?.toDouble(),
     );
+  }
+}
+
+/// Driver location update from tracking service
+class DriverLocationUpdate {
+  final String orderId;
+  final DateTime timestamp;
+  final double lat;
+  final double lng;
+  final double? speedKph;
+  final double? headingDeg;
+  final double? accuracyM;
+
+  const DriverLocationUpdate({
+    required this.orderId,
+    required this.timestamp,
+    required this.lat,
+    required this.lng,
+    this.speedKph,
+    this.headingDeg,
+    this.accuracyM,
+  });
+
+  factory DriverLocationUpdate.fromJson(Map<String, dynamic> json) {
+    return DriverLocationUpdate(
+      orderId: json['order_id']?.toString() ?? '',
+      timestamp: json['ts'] != null
+          ? DateTime.tryParse(json['ts'].toString()) ?? DateTime.now()
+          : DateTime.now(),
+      lat: (json['lat'] ?? 0.0).toDouble(),
+      lng: (json['lng'] ?? 0.0).toDouble(),
+      speedKph: json['speed_kph']?.toDouble(),
+      headingDeg: json['heading_deg']?.toDouble(),
+      accuracyM: json['accuracy_m']?.toDouble(),
+    );
+  }
+
+  /// Calculate ETA in minutes based on distance and speed
+  double calculateEtaMinutes(double distanceKm) {
+    if (speedKph == null || speedKph! <= 0) {
+      // Default 30 km/h if no speed data
+      return (distanceKm / 30) * 60;
+    }
+    return (distanceKm / speedKph!) * 60;
   }
 }

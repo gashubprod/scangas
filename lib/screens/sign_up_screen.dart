@@ -119,15 +119,19 @@ class _SignUpScreenState extends State<SignUpScreen>
 
         if (response.success) {
           HapticFeedback.mediumImpact();
-          
+
+          // Store phone number for silent re-authentication
+          final cleanPhone = _phoneController.text.trim().replaceAll(' ', '');
+          await _authService.storePhoneNumber(cleanPhone, name: _nameController.text.trim());
+
           // Show success message if OTP was sent
           if (response.otpSent != null) {
             SnackBarHelper.showSuccess(
-              context, 
+              context,
               'OTP sent to ${_phoneController.text}',
             );
           }
-          
+
           // Navigate to OTP screen with phone number
           Navigator.pushNamed(
             context, 

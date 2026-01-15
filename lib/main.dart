@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
 import 'package:provider/provider.dart';
+import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 
 // Core imports
 import 'core/constants/app_constants.dart';
@@ -9,6 +10,7 @@ import 'core/theme/app_theme.dart';
 import 'core/services/api_service.dart';
 import 'core/services/auth_service.dart';
 import 'core/services/order_service.dart';
+import 'core/config/mapbox_config.dart';
 
 // Provider imports
 import 'providers/auth_provider.dart';
@@ -28,8 +30,18 @@ import 'screens/order_history_screen.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // Initialize Mapbox with access token
+  MapboxOptions.setAccessToken(MapboxConfig.accessToken);
+
   // Initialize API service with stored token
   await ApiService().initialize();
+
+  // Set up silent re-authentication callback
+  final authService = AuthService();
+  ApiService().setSilentReAuthCallback(() => authService.silentReAuthenticate());
+
+  // Ensure we have a valid token (will silently re-auth if needed)
+  await authService.ensureValidToken();
 
   // Disable debug overflow indicators in debug mode
   debugPaintSizeEnabled = false;
