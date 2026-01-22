@@ -28,6 +28,8 @@ class _PlaceFreshOrderScreenState extends State<PlaceFreshOrderScreen>
   bool isLoadingLocation = false;
   bool isLoadingCatalog = true;
   bool isPlacingOrder = false;
+  double? _deliveryLatitude;
+  double? _deliveryLongitude;
 
   late AnimationController _fadeController;
   late AnimationController _scaleController;
@@ -203,6 +205,8 @@ class _PlaceFreshOrderScreenState extends State<PlaceFreshOrderScreen>
         setState(() {
           addressController.text =
               address.isNotEmpty ? address : 'Current Location';
+          _deliveryLatitude = position.latitude;
+          _deliveryLongitude = position.longitude;
         });
       }
     } catch (e) {
@@ -826,6 +830,8 @@ class _PlaceFreshOrderScreenState extends State<PlaceFreshOrderScreen>
                 'price': product.basePrice,
                 'deliveryFee': product.deliveryFee,
                 'location': addressController.text.isNotEmpty ? addressController.text : 'Current Location',
+                'delivery_latitude': _deliveryLatitude,
+                'delivery_longitude': _deliveryLongitude,
                 'date': DateTime.now(),
                 'status': 'Confirmed',
                 'notes': notesController.text.trim().isNotEmpty ? notesController.text.trim() : null,

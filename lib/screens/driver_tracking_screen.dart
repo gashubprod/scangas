@@ -5,6 +5,8 @@ import 'package:geolocator/geolocator.dart' as geo;
 import 'package:geocoding/geocoding.dart';
 import 'dart:async';
 import 'dart:math';
+import 'dart:convert';
+import 'package:http/http.dart' as http;
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'payment_screen.dart'; // Assuming this file exists for navigation
@@ -44,6 +46,7 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
   String? _driverPhone; // Driver phone from orderData
   String? _driverId; // Driver ID from orderData
   double _driverDistance = 1.0;
+  double _driverHeading = 0.0; // Driver direction for icon rotation
   String _customerAddress = "Getting location...";
   String _driverAddress = "19 Mogotio Rd, Nairobi";
 
@@ -57,6 +60,8 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
 
   MapboxMap? _mapboxMap;
   PointAnnotationManager? _pointAnnotationManager;
+  PolylineAnnotationManager? _polylineAnnotationManager;
+  List<Position> _routeCoordinates = []; // Store route from Mapbox Directions API
 
   bool _locationLoaded = false;
 
@@ -85,8 +90,13 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
   void _initializeRealTimeTracking() {
     _trackingService = OrderTrackingService.instance;
 
+    // Debug: Print entire order data
+    print('📋 ========== TRACKING SCREEN INIT ==========');
+    print('📋 Full orderData: ${widget.orderData}');
+
     // Extract order ID and driver details from order data
     _currentOrderId = widget.orderData?['id']?.toString();
+    print('📋 Extracted order ID: $_currentOrderId');
 
     // Get driver details passed from order status screen
     final driverName = widget.orderData?['driver_name']?.toString();
@@ -105,6 +115,15 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
       _driverId = driverId;
       _driverFound = true; // Driver was already accepted
       print('🆔 Driver ID from order: $_driverId');
+    }
+
+    // Extract delivery coordinates from order
+    final deliveryLat = widget.orderData?['delivery_latitude'];
+    final deliveryLng = widget.orderData?['delivery_longitude'];
+    if (deliveryLat != null && deliveryLng != null) {
+      _customerLatitude = deliveryLat is String ? double.parse(deliveryLat) : deliveryLat.toDouble();
+      _customerLongitude = deliveryLng is String ? double.parse(deliveryLng) : deliveryLng.toDouble();
+      print('📍 Customer delivery location: $_customerLatitude, $_customerLongitude');
     }
 
     if (_currentOrderId != null) {
@@ -217,6 +236,7 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
       // Update driver position with real coordinates
       _driverLatitude = location.lat;
       _driverLongitude = location.lng;
+      _driverHeading = location.headingDeg ?? 0.0; // Update heading for icon rotation
       _driverFound = true;
 
       // Calculate actual distance
@@ -232,13 +252,13 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
       _deliveryMinutes = location.calculateEtaMinutes(_driverDistance).round();
       if (_deliveryMinutes < 1) _deliveryMinutes = 1;
 
-      print('📊 Distance: ${_driverDistance.toStringAsFixed(2)} km, ETA: $_deliveryMinutes min, Speed: ${location.speedKph ?? 'N/A'} km/h');
+      print('📊 Distance: ${_driverDistance.toStringAsFixed(2)} km, ETA: $_deliveryMinutes min, Speed: ${location.speedKph ?? 'N/A'} km/h, Heading: ${_driverHeading}°');
 
       // Update map marker with new position
       _updateDriverMarker();
 
-      // Check if driver has arrived (within 100 meters)
-      if (distanceMeters <= 100) {
+      // Check if driver has arrived (within 10 meters)
+      if (distanceMeters <= 10) {
         _onDriverArrived();
       }
     });
@@ -257,8 +277,8 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
       _driverDistance = distance / 1000; // Convert to kilometers
     });
 
-    // Check if driver has arrived (within 100 meters)
-    if (distance <= 100) {
+    // Check if driver has arrived (within 10 meters)
+    if (distance <= 10) {
       _onDriverArrived();
     }
   }
@@ -315,47 +335,153 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
   void _onMapCreated(MapboxMap mapboxMap) async {
     _mapboxMap = mapboxMap;
 
-    // Create annotation manager for markers
+    // Create annotation managers
     _pointAnnotationManager = await mapboxMap.annotations.createPointAnnotationManager();
+    _polylineAnnotationManager = await mapboxMap.annotations.createPolylineAnnotationManager();
 
-    // Add markers for customer and driver
+    // Wait for map to be ready
+    await Future.delayed(const Duration(milliseconds: 300));
+
+    // Add markers and route line
     await _addMapMarkers();
+    await _drawRouteLine();
   }
 
-  /// Add markers to the map
+  /// Add markers to the map (Uber-style with icon markers)
   Future<void> _addMapMarkers() async {
     if (_pointAnnotationManager == null) return;
 
-    // Customer marker (green pin)
+    // Clear all existing markers first
+    await _pointAnnotationManager!.deleteAll();
+
+    // Customer marker - GREEN dot
     await _pointAnnotationManager!.create(
       PointAnnotationOptions(
         geometry: Point(
           coordinates: Position(_customerLongitude, _customerLatitude),
         ),
-        iconSize: 1.5,
-        iconImage: "marker-15", // Default Mapbox marker
-        textField: "You",
-        textOffset: [0, 1.5],
-        textSize: 12,
+        textField: "●\n(you)",
+        textSize: 24.0,
+        textColor: 0xFF00C853,  // Bright green
+        textHaloColor: 0xFFFFFFFF,
+        textHaloWidth: 2.0,
+        textAnchor: TextAnchor.CENTER,
       ),
     );
 
-    // Driver marker (with motorcycle emoji)
+    // Rider marker - BLUE dot
     await _pointAnnotationManager!.create(
       PointAnnotationOptions(
         geometry: Point(
           coordinates: Position(_driverLongitude, _driverLatitude),
         ),
-        iconSize: 1.5,
-        iconImage: "marker-15", // Default Mapbox marker
-        textField: "🏍️ Driver",
-        textOffset: [0, 1.5],
-        textSize: 12,
+        textField: "●\n(Rider)",
+        textSize: 24.0,
+        textColor: 0xFF2962FF,  // Bright blue
+        textHaloColor: 0xFFFFFFFF,
+        textHaloWidth: 2.0,
+        textAnchor: TextAnchor.CENTER,
       ),
     );
+
+    // Auto-fit camera to show both markers
+    await _fitCameraToBounds();
   }
 
-  /// Update driver marker position on map
+  /// Fetch actual route from Mapbox Directions API (Google Maps style)
+  Future<void> _fetchRoute() async {
+    try {
+      final url = 'https://api.mapbox.com/directions/v5/mapbox/driving/'
+          '${_driverLongitude},${_driverLatitude};${_customerLongitude},${_customerLatitude}'
+          '?geometries=geojson&access_token=${MapboxConfig.accessToken}';
+
+      final response = await http.get(Uri.parse(url));
+
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        if (data['routes'] != null && data['routes'].isNotEmpty) {
+          final coordinates = data['routes'][0]['geometry']['coordinates'] as List;
+          _routeCoordinates = coordinates.map((coord) =>
+            Position(coord[0] as double, coord[1] as double)
+          ).toList();
+          print('✅ Route fetched: ${_routeCoordinates.length} points');
+        }
+      }
+    } catch (e) {
+      print('❌ Error fetching route: $e');
+      // Fallback to straight line
+      _routeCoordinates = [
+        Position(_driverLongitude, _driverLatitude),
+        Position(_customerLongitude, _customerLatitude),
+      ];
+    }
+  }
+
+  /// Draw route line between driver and customer (Google Maps style - following roads)
+  Future<void> _drawRouteLine() async {
+    if (_polylineAnnotationManager == null) return;
+
+    // Fetch actual route from Mapbox Directions API
+    await _fetchRoute();
+
+    // Clear existing route lines
+    await _polylineAnnotationManager!.deleteAll();
+
+    // Create a line following the actual route
+    if (_routeCoordinates.isNotEmpty) {
+      await _polylineAnnotationManager!.create(
+        PolylineAnnotationOptions(
+          geometry: LineString(coordinates: _routeCoordinates),
+          lineColor: 0xFF1E88E5,  // Blue route line (ARGB format)
+          lineWidth: 5.0,  // Thick line
+          lineOpacity: 0.8,  // Slightly transparent
+        ),
+      );
+    }
+  }
+
+  /// Auto-fit camera to show both customer and driver markers
+  Future<void> _fitCameraToBounds() async {
+    if (_mapboxMap == null) return;
+
+    try {
+      // Calculate bounds
+      final minLat = _customerLatitude < _driverLatitude ? _customerLatitude : _driverLatitude;
+      final maxLat = _customerLatitude > _driverLatitude ? _customerLatitude : _driverLatitude;
+      final minLng = _customerLongitude < _driverLongitude ? _customerLongitude : _driverLongitude;
+      final maxLng = _customerLongitude > _driverLongitude ? _customerLongitude : _driverLongitude;
+
+      // Add padding (0.001 degrees ≈ 111 meters)
+      final padding = 0.003;
+
+      // Calculate center point
+      final centerLat = (minLat + maxLat) / 2;
+      final centerLng = (minLng + maxLng) / 2;
+
+      // Calculate appropriate zoom based on distance
+      final latDiff = (maxLat - minLat) + (padding * 2);
+      final lngDiff = (maxLng - minLng) + (padding * 2);
+      final maxDiff = latDiff > lngDiff ? latDiff : lngDiff;
+
+      double zoom;
+      if (maxDiff < 0.01) zoom = 15.0;
+      else if (maxDiff < 0.02) zoom = 14.0;
+      else if (maxDiff < 0.05) zoom = 13.0;
+      else zoom = 12.0;
+
+      await _mapboxMap!.flyTo(
+        CameraOptions(
+          center: Point(coordinates: Position(centerLng, centerLat)),
+          zoom: zoom,
+        ),
+        MapAnimationOptions(duration: 1000),
+      );
+    } catch (e) {
+      print('❌ Error fitting camera: $e');
+    }
+  }
+
+  /// Update driver marker position on map (Uber-style animation)
   Future<void> _updateDriverMarker() async {
     if (_mapboxMap == null || _pointAnnotationManager == null) return;
 
@@ -363,16 +489,11 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
     await _pointAnnotationManager!.deleteAll();
     await _addMapMarkers();
 
-    // Animate camera to driver position
-    await _mapboxMap!.flyTo(
-      CameraOptions(
-        center: Point(
-          coordinates: Position(_driverLongitude, _driverLatitude),
-        ),
-        zoom: 14.0,
-      ),
-      MapAnimationOptions(duration: 1000),
-    );
+    // Redraw route line with new driver position
+    await _drawRouteLine();
+
+    // Auto-fit camera is already called in _addMapMarkers
+    // No need to manually center - the bounds will adjust automatically
   }
 
   void _setupAnimations() {
