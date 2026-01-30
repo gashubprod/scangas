@@ -10,6 +10,7 @@ import 'core/theme/app_theme.dart';
 import 'core/services/api_service.dart';
 import 'core/services/auth_service.dart';
 import 'core/services/order_service.dart';
+import 'core/services/location_service.dart';
 import 'core/config/mapbox_config.dart';
 
 // Provider imports
@@ -42,6 +43,16 @@ void main() async {
 
   // Ensure we have a valid token (will silently re-auth if needed)
   await authService.ensureValidToken();
+
+  // Initialize location service early for GPS-based delivery
+  print('🚀 Initializing location service for GPS-based delivery...');
+  final locationService = LocationService();
+  await locationService.initialize();
+  if (locationService.isInitialized) {
+    print('✅ Location ready: ${locationService.currentAddress}');
+  } else {
+    print('⚠️ Location initialization deferred - will request permission on first order');
+  }
 
   // Disable debug overflow indicators in debug mode
   debugPaintSizeEnabled = false;

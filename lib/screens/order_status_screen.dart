@@ -157,9 +157,26 @@ class _OrderStatusScreenState extends State<OrderStatusScreen>
             // Extract driver info if available
             final driverInfo = data['driver_info'] as Map<String, dynamic>?;
             final driverId = driverInfo?['driver_id']?.toString();
+            final driverName = driverInfo?['driver_name']?.toString();
+            final driverPhone = driverInfo?['driver_phone']?.toString();
 
-            // Fetch full driver details from profile service
-            if (driverId != null) {
+            print('🔍 Driver info from API: id=$driverId, name=$driverName, phone=$driverPhone');
+
+            // Use driver details from order-status API if available
+            if (driverId != null && driverName != null && driverName.isNotEmpty) {
+              // Store driver details in orderData to pass to tracking screen
+              widget.orderData['driver_id'] = driverId;
+              widget.orderData['driver_name'] = driverName;
+              widget.orderData['driver_phone'] = driverPhone;
+
+              print('✅ Using driver details from order-status API: $driverName');
+              _onDriverAccepted(
+                'Driver $driverName has accepted your order!',
+                driverName: driverName,
+              );
+            } else if (driverId != null) {
+              // Fallback: Fetch full driver details from profile service
+              print('⚠️ Driver name not in order-status response, fetching from profile service');
               await _fetchDriverDetailsAndNavigate(driverId);
             } else {
               _onDriverAccepted(

@@ -14,7 +14,9 @@ import 'dart:ui' as ui;
 
 // ENTERPRISE UBER-LIKE IMPORTS
 import '../core/services/order_tracking_service.dart';
+import '../core/services/api_service.dart';
 import '../core/config/mapbox_config.dart';
+import '../core/config/api_config.dart';
 
 class DriverTrackingScreen extends StatefulWidget {
   final Map<String, dynamic>? orderData;
@@ -117,13 +119,17 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
       print('🆔 Driver ID from order: $_driverId');
     }
 
-    // Extract delivery coordinates from order
+    // Extract delivery coordinates from order data (may be null)
     final deliveryLat = widget.orderData?['delivery_latitude'];
     final deliveryLng = widget.orderData?['delivery_longitude'];
     if (deliveryLat != null && deliveryLng != null) {
       _customerLatitude = deliveryLat is String ? double.parse(deliveryLat) : deliveryLat.toDouble();
       _customerLongitude = deliveryLng is String ? double.parse(deliveryLng) : deliveryLng.toDouble();
-      print('📍 Customer delivery location: $_customerLatitude, $_customerLongitude');
+      print('📍 Customer delivery location (from orderData): $_customerLatitude, $_customerLongitude');
+    } else {
+      // Coordinates not in orderData, fetch from backend
+      print('⚠️ No coordinates in orderData, fetching from backend...');
+      _fetchDeliveryCoordinatesFromBackend();
     }
 
     if (_currentOrderId != null) {
@@ -182,6 +188,92 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
       });
     } else {
       print('⚠️ No order ID found, using simulated tracking');
+    }
+  }
+
+  /// Fetch delivery coordinates from backend API
+  Future<void> _fetchDeliveryCoordinatesFromBackend() async {
+    try {
+      if (_currentOrderId == null) {
+        print('❌ No order ID to fetch coordinates');
+        return;
+      }
+
+      final apiService = ApiService();
+      await apiService.initialize();
+
+      // 1. Fetch order details to get customer_address_id
+      print('📡 Fetching order details from backend...');
+      final orderUrl = '${ApiConfig.orderServiceUrl}/v1/orders/$_currentOrderId';
+      final orderResponse = await http.get(
+        Uri.parse(orderUrl),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ${apiService.authToken}',
+        },
+      );
+
+      if (orderResponse.statusCode == 200) {
+        final orderData = json.decode(orderResponse.body);
+        final addressId = orderData['data']?['customer_address_id'];
+        print('📡 Got address ID: $addressId');
+
+        if (addressId != null) {
+          // 2. Fetch address details to get GPS coordinates
+          print('📡 Fetching address details from backend...');
+          final addressUrl = '${ApiConfig.authServiceUrl}/addresses';
+          final addressResponse = await http.get(
+            Uri.parse(addressUrl),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer ${apiService.authToken}',
+            },
+          );
+
+          if (addressResponse.statusCode == 200) {
+            final addressData = json.decode(addressResponse.body);
+            final addresses = addressData['data']?['addresses'] as List?;
+
+            if (addresses != null) {
+              // Find the address matching the order's customer_address_id
+              final address = addresses.firstWhere(
+                (addr) => addr['id'] == addressId,
+                orElse: () => null,
+              );
+
+              if (address != null && address['latitude'] != null && address['longitude'] != null) {
+                setState(() {
+                  _customerLatitude = (address['latitude'] is String)
+                    ? double.parse(address['latitude'])
+                    : address['latitude'].toDouble();
+                  _customerLongitude = (address['longitude'] is String)
+                    ? double.parse(address['longitude'])
+                    : address['longitude'].toDouble();
+                });
+                print('✅ Fetched delivery coordinates from backend: $_customerLatitude, $_customerLongitude');
+
+                // Recalculate distance with correct coordinates
+                _calculateDistance();
+
+                // Reinitialize map with correct coordinates
+                if (_mapboxMap != null) {
+                  _fitCameraToBounds();
+                }
+              } else {
+                print('⚠️ Address found but no GPS coordinates');
+              }
+            }
+          } else {
+            print('❌ Failed to fetch address: ${addressResponse.statusCode}');
+          }
+        } else {
+          print('⚠️ No customer_address_id in order');
+        }
+      } else {
+        print('❌ Failed to fetch order: ${orderResponse.statusCode}');
+      }
+    } catch (e) {
+      print('❌ Error fetching coordinates from backend: $e');
     }
   }
 
@@ -257,8 +349,8 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
       // Update map marker with new position
       _updateDriverMarker();
 
-      // Check if driver has arrived (within 10 meters)
-      if (distanceMeters <= 10) {
+      // Check if driver has arrived (within 30 meters)
+      if (distanceMeters <= 30) {
         _onDriverArrived();
       }
     });
@@ -277,8 +369,8 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
       _driverDistance = distance / 1000; // Convert to kilometers
     });
 
-    // Check if driver has arrived (within 10 meters)
-    if (distance <= 10) {
+    // Check if driver has arrived (within 30 meters)
+    if (distance <= 30) {
       _onDriverArrived();
     }
   }
@@ -770,11 +862,14 @@ class _DriverTrackingScreenState extends State<DriverTrackingScreen>
         context,
         MaterialPageRoute(
           builder: (context) => ConfirmPaymentScreen(
-            cylinderImage:
-                orderData['image'] ?? 'assets/images/gas_cylinder.png',
+            cylinderImage: orderData['image'] ?? 'assets/images/gas_cylinder.png',
             cylinderSize: orderData['weight'] ?? '6kg',
             price: _safeToDouble(orderData['price'], 1500.0),
             deliveryFee: _safeToDouble(orderData['deliveryFee'], 200.0),
+            orderId: orderData['id']?.toString(),
+            customerId: orderData['customer_id']?.toString(),
+            vendorId: orderData['vendor_id']?.toString() ?? '00000000-0000-0000-0000-000000000001',
+            gasType: orderData['gasType']?.toString(),
           ),
         ),
       );

@@ -12,8 +12,10 @@ class AddressService {
   /// Create or use default address for simple order flow
   Future<String> getOrCreateDefaultAddress({
     required String fullAddress,
+    double? latitude,
+    double? longitude,
   }) async {
-    print('[AddressService] getOrCreateDefaultAddress called with: $fullAddress');
+    print('[AddressService] getOrCreateDefaultAddress called with: $fullAddress, lat: $latitude, lng: $longitude');
     try {
       // Try to get existing addresses first
       print('[AddressService] Fetching existing addresses...');
@@ -35,8 +37,8 @@ class AddressService {
       final newAddress = await createAddress(
         label: 'Home',
         fullAddress: fullAddress.isNotEmpty ? fullAddress : 'Current Location',
-        latitude: -1.2921, // Nairobi default coordinates
-        longitude: 36.8219,
+        latitude: latitude ?? -1.2921, // Use actual GPS or fallback to Nairobi default
+        longitude: longitude ?? 36.8219,
       );
 
       if (newAddress != null) {

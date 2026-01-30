@@ -8,6 +8,7 @@ class PaymentConfirmationScreen extends StatefulWidget {
   final String cylinderSize;
   final double price;
   final double deliveryFee;
+  final String? paymentId; // Payment ID for receipt lookup
 
   const PaymentConfirmationScreen({
     Key? key,
@@ -15,6 +16,7 @@ class PaymentConfirmationScreen extends StatefulWidget {
     this.cylinderSize = '',
     this.price = 0.0,
     this.deliveryFee = 0.0,
+    this.paymentId,
   }) : super(key: key);
 
   @override
@@ -116,6 +118,7 @@ class _PaymentConfirmationScreenState extends State<PaymentConfirmationScreen>
       context,
       MaterialPageRoute(
         builder: (context) => ReceiptScreen(
+          paymentId: widget.paymentId, // Fetch receipt by payment ID
           gasType: 'ProGas',
           gasWeight: widget.cylinderSize,
           gasImage: widget.cylinderImage,

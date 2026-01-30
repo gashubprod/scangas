@@ -18,6 +18,8 @@ class ApiService {
   String? _authToken;
   String? _refreshToken;
   bool _isRefreshingToken = false;
+  int _refreshRetryCount = 0;
+  static const int _maxRefreshRetries = 3;
   static const String _tokenKey = 'auth_token';
   static const String _refreshTokenKey = 'refresh_token';
 
@@ -49,6 +51,7 @@ class ApiService {
 
   Future<void> setAuthToken(String token) async {
     _authToken = token;
+    _refreshRetryCount = 0; // Reset retry counter on new token
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_tokenKey, token);
@@ -290,20 +293,28 @@ class ApiService {
     String? body,
   ) async {
     final statusCode = response.statusCode;
-    
-    // If 401 and we have a token, try to refresh it once
+
+    // If 401 and we have a token, try to refresh it (with retry limit)
     if (statusCode == 401 && _authToken != null && !_isRefreshingToken) {
-      print('🔄 Got 401 response, attempting token refresh...');
-      
+      // Check if we've exceeded max retries
+      if (_refreshRetryCount >= _maxRefreshRetries) {
+        print('🔒 Token refresh max retries reached ($_refreshRetryCount/$_maxRefreshRetries)');
+        await clearAuthToken();
+        return _handleResponse(response); // Return original 401
+      }
+
+      _refreshRetryCount++;
+      print('🔄 Got 401 response, attempting token refresh (attempt $_refreshRetryCount/$_maxRefreshRetries)...');
+
       try {
         await _refreshTokenIfNeeded();
-        
+
         // Retry the request with the new token
         final newHeaders = Map<String, String>.from(headers);
         if (_authToken != null) {
           newHeaders['Authorization'] = 'Bearer $_authToken';
         }
-        
+
         http.Response retryResponse;
         switch (method.toUpperCase()) {
           case 'GET':
@@ -321,15 +332,21 @@ class ApiService {
           default:
             throw ApiException('Unsupported HTTP method: $method');
         }
-        
+
         print('🔄 Retry response status: ${retryResponse.statusCode}');
+
+        // If retry succeeds, reset counter
+        if (retryResponse.statusCode >= 200 && retryResponse.statusCode < 300) {
+          _refreshRetryCount = 0;
+        }
+
         return _handleResponse(retryResponse);
       } catch (e) {
         print('🔄 Token refresh failed: $e');
         // If refresh fails, proceed with original 401 error handling
       }
     }
-    
+
     return _handleResponse(response);
   }
 

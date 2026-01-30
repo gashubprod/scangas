@@ -561,27 +561,44 @@ class OrderTrackingService {
     try {
       final url = ApiConfig.getTrackingUrl('/v1/tracking/orders/$orderId/last');
       final token = _authService.authToken;
-      print('📍 Auth token for tracking: ${token != null ? "${token.substring(0, 20)}..." : "NULL"}');
-      final headers = ApiConfig.getAuthHeaders(token);
 
-      print('📍 Fetching location from: $url');
+      // Verbose debug logging
+      print('📍 ======== TRACKING API CALL ========');
+      print('📍 Order ID: $orderId');
+      print('📍 URL: $url');
+      print('📍 Auth token: ${token != null ? "${token.substring(0, 50)}..." : "NULL (NO TOKEN!)"}');
+
+      if (token == null || token.isEmpty) {
+        print('📍 ⚠️ WARNING: No auth token available for tracking request!');
+        return null;
+      }
+
+      final headers = ApiConfig.getAuthHeaders(token);
+      print('📍 Headers: $headers');
+
+      print('📍 Making HTTP GET request...');
       final response = await http.get(Uri.parse(url), headers: headers)
           .timeout(const Duration(seconds: 10));
 
-      print('📍 Location API response: ${response.statusCode} - ${response.body}');
+      print('📍 Response status: ${response.statusCode}');
+      print('📍 Response body: ${response.body}');
+      print('📍 =====================================');
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
+        print('📍 ✅ SUCCESS: Got location data!');
         return DriverLocationUpdate.fromJson(data);
       } else if (response.statusCode == 404) {
         // No location yet - driver hasn't started tracking
+        print('📍 ℹ️ No location data yet (404)');
         return null;
       } else {
-        print('📍 Get location failed: ${response.statusCode}');
+        print('📍 ❌ Get location failed: ${response.statusCode}');
         return null;
       }
-    } catch (e) {
-      print('📍 Get location error: $e');
+    } catch (e, stackTrace) {
+      print('📍 ❌ Get location error: $e');
+      print('📍 Stack trace: $stackTrace');
       return null;
     }
   }

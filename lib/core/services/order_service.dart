@@ -97,6 +97,8 @@ class OrderService {
 /// Order history item model
 class OrderHistoryItem {
   final String id;
+  final String? customerId;
+  final String? vendorId;
   final String gasType;
   final String gasWeight;
   final double price;
@@ -108,6 +110,8 @@ class OrderHistoryItem {
 
   OrderHistoryItem({
     required this.id,
+    this.customerId,
+    this.vendorId,
     required this.gasType,
     required this.gasWeight,
     required this.price,
@@ -121,13 +125,15 @@ class OrderHistoryItem {
   factory OrderHistoryItem.fromJson(Map<String, dynamic> json) {
     return OrderHistoryItem(
       id: json['id'] ?? json['order_id'] ?? '',
+      customerId: json['customer_id'],
+      vendorId: json['vendor_id'],
       gasType: json['gas_type'] ?? json['gasType'] ?? '',
       gasWeight: json['gas_weight'] ?? json['gasWeight'] ?? '',
       price: _parseToDouble(json['price'] ?? json['total'] ?? 0.0),
       deliveryFee: _parseToDouble(json['delivery_fee'] ?? json['deliveryFee'] ?? 0.0),
       deliveryAddress: json['delivery_address'] ?? json['location'] ?? '',
       status: json['status'] ?? 'Unknown',
-      createdAt: json['created_at'] != null 
+      createdAt: json['created_at'] != null
           ? DateTime.tryParse(json['created_at']) ?? DateTime.now()
           : DateTime.now(),
       notes: json['notes'],
@@ -137,6 +143,8 @@ class OrderHistoryItem {
   Map<String, dynamic> toJson() {
     return {
       'id': id,
+      'customer_id': customerId,
+      'vendor_id': vendorId,
       'gas_type': gasType,
       'gas_weight': gasWeight,
       'price': price,

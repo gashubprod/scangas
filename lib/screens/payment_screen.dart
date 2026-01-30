@@ -1,11 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'dart:convert';
 import 'confirmed_payments_screen.dart';
+import '../core/services/api_service.dart';
+import '../core/config/api_config.dart';
+import 'receipt_screen.dart';
 
 class ConfirmPaymentScreen extends StatefulWidget {
   final String cylinderImage;
   final String cylinderSize;
   final double price;
   final double deliveryFee;
+  final String? orderId;
+  final String? customerId;
+  final String? vendorId;
+  final String? gasType;
 
   const ConfirmPaymentScreen({
     Key? key,
@@ -13,6 +22,10 @@ class ConfirmPaymentScreen extends StatefulWidget {
     required this.cylinderSize,
     required this.price,
     required this.deliveryFee,
+    this.orderId,
+    this.customerId,
+    this.vendorId,
+    this.gasType,
   }) : super(key: key);
 
   @override
@@ -20,7 +33,9 @@ class ConfirmPaymentScreen extends StatefulWidget {
 }
 
 class _ConfirmPaymentScreenState extends State<ConfirmPaymentScreen> {
-  String selectedPaymentMethod = 'M-Pesa';
+  String selectedPaymentMethod = 'Cash'; // Default to Cash
+  bool _isProcessing = false;
+  final ApiService _apiService = ApiService();
 
   @override
   Widget build(BuildContext context) {
@@ -227,7 +242,7 @@ class _ConfirmPaymentScreenState extends State<ConfirmPaymentScreen> {
                         ],
                       ),
                       child: ElevatedButton(
-                        onPressed: _navigateToPaymentConfirmation,
+                        onPressed: _isProcessing ? null : _processPayment,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFF27AE60),
                           foregroundColor: Colors.white,
@@ -236,14 +251,23 @@ class _ConfirmPaymentScreenState extends State<ConfirmPaymentScreen> {
                             borderRadius: BorderRadius.circular(16),
                           ),
                         ),
-                        child: const Text(
-                          'Confirm & Pay',
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 0.2,
-                          ),
-                        ),
+                        child: _isProcessing
+                            ? const SizedBox(
+                                height: 20,
+                                width: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                                ),
+                              )
+                            : const Text(
+                                'Confirm & Pay',
+                                style: TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: 0.2,
+                                ),
+                              ),
                       ),
                     ),
                   ],
@@ -358,36 +382,130 @@ class _ConfirmPaymentScreenState extends State<ConfirmPaymentScreen> {
     );
   }
 
-  void _confirmPayment(BuildContext context) {
+  /// Process payment via Payment Service API
+  Future<void> _processPayment() async {
+    setState(() {
+      _isProcessing = true;
+    });
+
+    try {
+      await _apiService.initialize();
+
+      // Calculate total amount in cents (KES)
+      final totalAmount = ((widget.price + widget.deliveryFee) * 100).toInt();
+
+      // Validate required fields
+      if (widget.orderId == null || widget.orderId!.isEmpty) {
+        throw Exception('Order ID is required');
+      }
+      if (widget.customerId == null || widget.customerId!.isEmpty) {
+        throw Exception('Customer ID is required');
+      }
+
+      // Prepare payment request
+      final paymentData = {
+        'order_id': widget.orderId,
+        'customer_id': widget.customerId,
+        'shop_owner_id': widget.vendorId ?? '00000000-0000-0000-0000-000000000001',
+        'amount': totalAmount,
+        'currency': 'KES',
+        'mode': selectedPaymentMethod == 'M-Pesa' ? 'stk' : 'cash',
+      };
+
+      // Add phone number for M-Pesa STK
+      if (selectedPaymentMethod == 'M-Pesa') {
+        // TODO: Get actual user phone number
+        paymentData['phone_number'] = '+254795559545'; // Temporary
+      }
+
+      print('💳 Creating payment: $paymentData');
+
+      // Create payment
+      final response = await http.post(
+        Uri.parse('${ApiConfig.paymentServiceUrl}/api/v1/payments'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ${_apiService.authToken}',
+        },
+        body: json.encode(paymentData),
+      );
+
+      print('💳 Payment response: ${response.statusCode}');
+      print('💳 Payment body: ${response.body}');
+
+      if (response.statusCode == 201 || response.statusCode == 200) {
+        final paymentResponse = json.decode(response.body);
+        final paymentId = paymentResponse['payment_id'];
+
+        print('✅ Payment created: $paymentId');
+
+        if (selectedPaymentMethod == 'Cash') {
+          // For cash: show message that driver will collect
+          _showPaymentSuccess(paymentId, isStk: false);
+        } else {
+          // For M-Pesa: STK push initiated
+          _showPaymentSuccess(paymentId, isStk: true);
+        }
+      } else {
+        throw Exception('Failed to create payment: ${response.body}');
+      }
+    } catch (e) {
+      print('❌ Payment error: $e');
+      _showPaymentError(e.toString());
+    } finally {
+      setState(() {
+        _isProcessing = false;
+      });
+    }
+  }
+
+  void _showPaymentSuccess(String paymentId, {required bool isStk}) {
     showDialog(
       context: context,
+      barrierDismissible: false,
       builder: (BuildContext context) {
         return AlertDialog(
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(20),
           ),
-          title: const Text(
-            'Payment Confirmed',
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              color: Color(0xFF2C3E50),
-            ),
+          title: const Row(
+            children: [
+              Icon(Icons.check_circle, color: Color(0xFF27AE60), size: 28),
+              SizedBox(width: 12),
+              Text(
+                'Payment Initiated',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF2C3E50),
+                ),
+              ),
+            ],
           ),
           content: Text(
-            'Your order has been confirmed with $selectedPaymentMethod payment method.\n\nOrder Details:\n'
-            '• Cylinder Size: ${widget.cylinderSize}\n'
-            '• Total Amount: Ksh ${widget.price.toStringAsFixed(0)}\n'
-            '• Payment Method: $selectedPaymentMethod',
+            isStk
+                ? 'M-Pesa STK Push sent to your phone.\n\nPlease enter your PIN to complete the payment.'
+                : 'Cash payment confirmed!\n\nThe driver will collect KES ${(widget.price + widget.deliveryFee).toStringAsFixed(0)} upon delivery.\n\nYour receipt will be available after the driver confirms collection.',
             style: const TextStyle(
               color: Color(0xFF2C3E50),
-              height: 1.4,
+              height: 1.5,
             ),
           ),
           actions: [
             TextButton(
               onPressed: () {
-                Navigator.of(context).pop();
-                Navigator.of(context).pop();
+                Navigator.of(context).pop(); // Close dialog
+                // Navigate to payment confirmation screen with payment ID
+                Navigator.of(context).pushReplacement(
+                  MaterialPageRoute(
+                    builder: (context) => PaymentConfirmationScreen(
+                      cylinderImage: widget.cylinderImage,
+                      cylinderSize: widget.cylinderSize,
+                      price: widget.price,
+                      deliveryFee: widget.deliveryFee,
+                      paymentId: paymentId, // Pass payment ID for receipt lookup
+                    ),
+                  ),
+                );
               },
               style: TextButton.styleFrom(
                 foregroundColor: const Color(0xFF27AE60),
@@ -403,17 +521,42 @@ class _ConfirmPaymentScreenState extends State<ConfirmPaymentScreen> {
     );
   }
 
-  void _navigateToPaymentConfirmation() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => PaymentConfirmationScreen(
-          cylinderImage: widget.cylinderImage,
-          cylinderSize: widget.cylinderSize,
-          price: widget.price,
-          deliveryFee: 0.0, // Free delivery
-        ),
-      ),
+  void _showPaymentError(String error) {
+    showDialog(
+      context: context,
+      builder: (BuildContext context) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          title: const Row(
+            children: [
+              Icon(Icons.error_outline, color: Colors.red, size: 28),
+              SizedBox(width: 12),
+              Text(
+                'Payment Failed',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF2C3E50),
+                ),
+              ),
+            ],
+          ),
+          content: Text(
+            'Failed to process payment.\n\nError: $error',
+            style: const TextStyle(
+              color: Color(0xFF2C3E50),
+              height: 1.5,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        );
+      },
     );
   }
 }

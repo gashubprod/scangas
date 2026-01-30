@@ -104,6 +104,41 @@ class _PlaceFreshOrderScreenState extends State<PlaceFreshOrderScreen>
     _loadCatalogData();
     _fadeController.forward();
     _scaleController.forward();
+
+    // Automatically capture GPS location on screen load (Uber-like experience)
+    _autoCaptureGPS();
+  }
+
+  /// Automatically capture GPS location when screen loads (UBER-LIKE: Silent background capture)
+  Future<void> _autoCaptureGPS() async {
+    try {
+      print('📍 Auto-capturing GPS location silently...');
+
+      // Set address field to "My Location" immediately (no waiting)
+      setState(() {
+        addressController.text = 'My Location';
+      });
+
+      // Capture GPS coordinates in background
+      final position = await Geolocator.getCurrentPosition(
+        desiredAccuracy: LocationAccuracy.high,
+      );
+
+      // Store GPS coordinates (NO geocoding for customer side)
+      setState(() {
+        _deliveryLatitude = position.latitude;
+        _deliveryLongitude = position.longitude;
+      });
+
+      print('✅ Auto-captured GPS: ${position.latitude}, ${position.longitude}');
+      print('✅ Customer sees: "My Location" (no geocoding)');
+    } catch (e) {
+      print('⚠️ Auto GPS capture failed: $e');
+      // Still set "My Location" even if GPS fails
+      setState(() {
+        addressController.text = 'My Location';
+      });
+    }
   }
   
   Future<void> _loadCatalogData() async {
@@ -413,30 +448,13 @@ class _PlaceFreshOrderScreenState extends State<PlaceFreshOrderScreen>
 
                           SizedBox(height: screenHeight > 700 ? 16 : 12),
 
-                          // Delivery Address Section
+                          // Delivery Address Section (READ-ONLY: Auto-populated with "My Location")
                           _buildPremiumTextField(
                             controller: addressController,
                             hintText: 'Delivery Address',
                             prefixIcon: Icons.location_on_outlined,
-                            suffixIcon: isLoadingLocation
-                                ? const SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      valueColor: AlwaysStoppedAnimation<Color>(
-                                        Color(0xFF1B4B66),
-                                      ),
-                                    ),
-                                  )
-                                : IconButton(
-                                    icon: const Icon(
-                                      Icons.my_location,
-                                      color: Color(0xFF1B4B66),
-                                      size: 20,
-                                    ),
-                                    onPressed: _getCurrentLocation,
-                                  ),
+                            readOnly: true, // Make it read-only since GPS is automatic
+                            // NO suffixIcon - GPS captures automatically in background
                           ),
 
                           SizedBox(height: screenHeight > 700 ? 12 : 8),
@@ -567,6 +585,7 @@ class _PlaceFreshOrderScreenState extends State<PlaceFreshOrderScreen>
     IconData? prefixIcon,
     Widget? suffixIcon,
     int maxLines = 1,
+    bool readOnly = false,
   }) {
     final screenHeight = MediaQuery.of(context).size.height;
 
@@ -585,6 +604,7 @@ class _PlaceFreshOrderScreenState extends State<PlaceFreshOrderScreen>
       child: TextField(
         controller: controller,
         maxLines: maxLines,
+        readOnly: readOnly,
         style: TextStyle(
           fontSize: screenHeight > 700 ? 16 : 15,
           fontWeight: FontWeight.w500,
@@ -787,10 +807,12 @@ class _PlaceFreshOrderScreenState extends State<PlaceFreshOrderScreen>
     try {
       final product = selectedProduct!;
 
-      // Get or create address
+      // Get or create address with actual GPS coordinates
       final addressService = AddressService();
       final addressId = await addressService.getOrCreateDefaultAddress(
         fullAddress: addressController.text,
+        latitude: _deliveryLatitude,
+        longitude: _deliveryLongitude,
       );
 
       // Create real order via API using new format
@@ -825,6 +847,8 @@ class _PlaceFreshOrderScreenState extends State<PlaceFreshOrderScreen>
             builder: (context) => OrderStatusScreen(
               orderData: {
                 'id': orderResponse.order?.id ?? 'order_${DateTime.now().millisecondsSinceEpoch}',
+                'customer_id': orderResponse.order?.customerId,
+                'vendor_id': orderResponse.order?.vendorId,
                 'gasType': product.name,
                 'gasWeight': 'Standard Size',
                 'price': product.basePrice,

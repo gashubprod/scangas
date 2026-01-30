@@ -708,11 +708,22 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
     print('🔧 DEBUG: OrderResponse.order = ${orderResponse.order}');
     print('🔧 DEBUG: OrderResponse.order?.id = ${orderResponse.order?.id}');
 
-    // TEMPORARY WORKAROUND: Use last known working order ID
-    final String backendOrderId = 'd60ca333-691c-4a13-91d1-1329f3407d6a';
+    // Extract order details from backend response
+    final order = orderResponse.order;
+    if (order == null) {
+      debugPrint('❌ Error: Order data is null in response');
+      _showError('Failed to get order details. Please try again.');
+      return;
+    }
 
-    print('🔧 DEBUG: USING HARDCODED ORDER ID FOR TESTING = $backendOrderId');
-    print('🔧 DEBUG: About to navigate to tracking with hardcoded backend ID');
+    final String backendOrderId = order.id;
+    final String? customerId = order.customerId;
+    final String? vendorId = order.vendorId;
+
+    print('✅ Using actual order data from backend:');
+    print('   - Order ID: $backendOrderId');
+    print('   - Customer ID: $customerId');
+    print('   - Vendor ID: $vendorId');
 
     Navigator.push(
       context,
@@ -720,6 +731,8 @@ class _ConfirmOrderScreenState extends State<ConfirmOrderScreen>
         builder: (context) => DriverTrackingScreen(
           orderData: {
             'id': backendOrderId,
+            'customer_id': customerId,
+            'vendor_id': vendorId,
             'gasType': '${_productData!['brand']} Gas',
             'gasWeight': _productData!['weight']?.toString() ?? '6kg',
             'price': (_productData!['price'] ?? 0.0).toDouble(),

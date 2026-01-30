@@ -71,6 +71,12 @@ class AuthService {
         if (authResponse.refreshToken != null) {
           await _apiService.setRefreshToken(authResponse.refreshToken!);
         }
+
+        // Store phone number for automatic re-login
+        await storePhoneNumber(
+          phoneNumber,
+          name: authResponse.user?.name,
+        );
       }
 
       // Store user data if available
@@ -98,7 +104,7 @@ class AuthService {
       final response = await _apiService.post(
         ApiConfig.getAuthUrl(ApiConfig.loginEndpoint),
         {
-          'phone_number': phoneNumber,
+          'phone': phoneNumber,  // Fixed: API expects 'phone' not 'phone_number'
         },
         requiresAuth: false,
       );

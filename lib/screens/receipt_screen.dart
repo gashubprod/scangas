@@ -6,30 +6,42 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'dart:io';
+import 'dart:convert';
+import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:scangas_fresh/screens/order_history_screen.dart';
 import 'package:device_info_plus/device_info_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'scan_screen.dart';
+import '../core/services/api_service.dart';
+import '../core/config/api_config.dart';
 
 class ReceiptScreen extends StatefulWidget {
-  final String gasType;
-  final String gasWeight;
-  final String gasImage;
-  final double price;
-  final double deliveryFee;
-  final double total;
-  final DateTime orderDate;
+  // Optional: Use either receiptId OR paymentId to fetch from API
+  final String? receiptId; // If provided, fetch by receipt ID
+  final String? paymentId; // If provided, fetch by payment ID (preferred)
+
+  // Local data (for backward compatibility)
+  final String? gasType;
+  final String? gasWeight;
+  final String? gasImage;
+  final double? price;
+  final double? deliveryFee;
+  final double? total;
+  final DateTime? orderDate;
 
   const ReceiptScreen({
     Key? key,
-    required this.gasType,
-    required this.gasWeight,
-    required this.gasImage,
-    required this.price,
-    required this.deliveryFee,
-    required this.total,
-    required this.orderDate,
+    this.receiptId, // Fetch by receipt ID
+    this.paymentId, // Fetch by payment ID (preferred method)
+    this.gasType,   // Or use local data
+    this.gasWeight,
+    this.gasImage,
+    this.price,
+    this.deliveryFee,
+    this.total,
+    this.orderDate,
   }) : super(key: key);
 
   @override
@@ -39,37 +51,160 @@ class ReceiptScreen extends StatefulWidget {
 class _ReceiptScreenState extends State<ReceiptScreen> {
   final GlobalKey _receiptKey = GlobalKey();
   bool _isDownloading = false;
+  bool _isLoadingReceipt = false;
+  final ApiService _apiService = ApiService();
+
+  // Receipt data from API
+  Map<String, dynamic>? _receiptData;
+  String? _pdfUrl;
+
+  // Display data (either from API or widget params)
+  late String _gasType;
+  late String _gasWeight;
+  late double _price;
+  late double _deliveryFee;
+  late double _total;
+  late DateTime _orderDate;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.receiptId != null || widget.paymentId != null) {
+      _fetchReceiptFromAPI();
+    } else {
+      // Use local data
+      _gasType = widget.gasType ?? '';
+      _gasWeight = widget.gasWeight ?? '';
+      _price = widget.price ?? 0.0;
+      _deliveryFee = widget.deliveryFee ?? 0.0;
+      _total = widget.total ?? 0.0;
+      _orderDate = widget.orderDate ?? DateTime.now();
+    }
+  }
+
+  Future<void> _fetchReceiptFromAPI() async {
+    setState(() {
+      _isLoadingReceipt = true;
+    });
+
+    try {
+      await _apiService.initialize();
+
+      // Build URL based on whether we have payment_id or receipt_id
+      String url;
+      if (widget.paymentId != null) {
+        // Preferred: Query by payment_id
+        url = '${ApiConfig.receiptServiceUrl}/v1/receipts?payment_id=${widget.paymentId}';
+        print('📄 Fetching receipt by payment_id: ${widget.paymentId}');
+      } else if (widget.receiptId != null) {
+        // Fallback: Direct receipt ID lookup
+        url = '${ApiConfig.receiptServiceUrl}/v1/receipts/${widget.receiptId}';
+        print('📄 Fetching receipt by receipt_id: ${widget.receiptId}');
+      } else {
+        throw Exception('No receipt ID or payment ID provided');
+      }
+
+      final response = await http.get(
+        Uri.parse(url),
+        headers: {
+          'Authorization': 'Bearer ${_apiService.authToken}',
+        },
+      );
+
+      print('📄 Receipt response: ${response.statusCode}');
+
+      if (response.statusCode == 200) {
+        final responseData = json.decode(response.body);
+        print('📄 Receipt response data: $responseData');
+
+        // Handle both query response (returns array) and direct lookup (returns object)
+        if (widget.paymentId != null) {
+          // Query by payment_id returns array of receipts
+          final receipts = responseData['receipts'] as List? ?? responseData as List? ?? [];
+          if (receipts.isEmpty) {
+            throw Exception('No receipt found for payment ID: ${widget.paymentId}');
+          }
+          _receiptData = receipts[0] as Map<String, dynamic>;
+        } else {
+          // Direct lookup returns single receipt object
+          _receiptData = responseData;
+        }
+
+        print('📄 Receipt data: $_receiptData');
+
+        // Extract display data from receipt
+        setState(() {
+          final items = _receiptData?['items'] as List? ?? [];
+          final firstItem = items.isNotEmpty ? items[0] : {};
+
+          _gasType = firstItem['description'] ?? 'Gas Cylinder';
+          _gasWeight = 'Standard Size'; // Default, could be in item metadata
+          _price = (_receiptData?['subtotal'] ?? 0).toDouble();
+          _deliveryFee = (_receiptData?['delivery_fee'] ?? 0).toDouble();
+          _total = (_receiptData?['total'] ?? 0).toDouble();
+          _pdfUrl = _receiptData?['pdf_url'];
+
+          // Parse issued_at date
+          if (_receiptData?['issued_at'] != null) {
+            _orderDate = DateTime.parse(_receiptData!['issued_at']);
+          } else {
+            _orderDate = DateTime.now();
+          }
+        });
+      } else {
+        throw Exception('Failed to load receipt: ${response.statusCode}');
+      }
+    } catch (e) {
+      print('❌ Error fetching receipt: $e');
+      _showPremiumSnackBar('Failed to load receipt: $e', isError: true);
+    } finally {
+      setState(() {
+        _isLoadingReceipt = false;
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFE3F2FD),
       body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            // Calculate available height for content
-            final appBarHeight = 70.0;
-            final availableHeight = constraints.maxHeight - appBarHeight;
-
-            return Column(
-              children: [
-                // Custom App Bar - Fixed height
-                SizedBox(
-                  height: appBarHeight,
-                  child: _buildCustomAppBar(),
+        child: _isLoadingReceipt
+            ? const Center(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    CircularProgressIndicator(),
+                    SizedBox(height: 16),
+                    Text('Loading receipt...'),
+                  ],
                 ),
+              )
+            : LayoutBuilder(
+                builder: (context, constraints) {
+                  // Calculate available height for content
+                  final appBarHeight = 70.0;
+                  final availableHeight = constraints.maxHeight - appBarHeight;
 
-                // Receipt Content - Uses remaining space
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20.0),
-                    child: _buildResponsiveContent(availableHeight),
-                  ),
-                ),
-              ],
-            );
-          },
-        ),
+                  return Column(
+                    children: [
+                      // Custom App Bar - Fixed height
+                      SizedBox(
+                        height: appBarHeight,
+                        child: _buildCustomAppBar(),
+                      ),
+
+                      // Receipt Content - Uses remaining space
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 20.0),
+                          child: _buildResponsiveContent(availableHeight),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
       ),
     );
   }
@@ -371,7 +506,7 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  '${widget.gasType}',
+                  '${_gasType}',
                   style: TextStyle(
                     fontSize: isCompact ? 16 : 18,
                     fontWeight: FontWeight.w700,
@@ -387,7 +522,7 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
-                    widget.gasWeight,
+                    _gasWeight,
                     style: const TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
@@ -408,14 +543,14 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
       mainAxisSize: MainAxisSize.min,
       children: [
         _buildPriceRow(
-            'Price', '${widget.price.toInt()} KES', false, isCompact),
+            'Price', '${_price.toInt()} KES', false, isCompact),
         SizedBox(height: isCompact ? 8 : 10),
         _buildPriceRow(
           'Delivery',
-          widget.deliveryFee == 0
+          _deliveryFee == 0
               ? 'Free'
-              : '${widget.deliveryFee.toInt()} KES',
-          widget.deliveryFee == 0,
+              : '${_deliveryFee.toInt()} KES',
+          _deliveryFee == 0,
           isCompact,
         ),
       ],
@@ -503,7 +638,7 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
             ),
           ),
           Text(
-            '${widget.total.toInt()} KES',
+            '${_total.toInt()} KES',
             style: TextStyle(
               fontSize: isCompact ? 20 : 22,
               fontWeight: FontWeight.w700,
@@ -535,7 +670,7 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
               ),
               const SizedBox(width: 8),
               Text(
-                _formatDate(widget.orderDate),
+                _formatDate(_orderDate),
                 style: TextStyle(
                   fontSize: isCompact ? 12 : 14,
                   fontWeight: FontWeight.w500,
@@ -573,7 +708,34 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Download Receipt Button
+        // Download PDF Button (if PDF URL available from API)
+        if (_pdfUrl != null)
+          Expanded(
+            child: _buildPremiumButton(
+              onPressed: _downloadPDF,
+              backgroundColor: const Color(0xFFE91E63),
+              child: const Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.picture_as_pdf, color: Colors.white, size: 22),
+                  SizedBox(width: 12),
+                  Text(
+                    'Download PDF',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        if (_pdfUrl != null) const SizedBox(height: 14),
+
+        // Screenshot Receipt Button (local screenshot)
         Expanded(
           child: _buildPremiumButton(
             onPressed: _isDownloading ? null : _downloadReceipt,
@@ -594,7 +756,7 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
                       ),
                       SizedBox(width: 14),
                       Text(
-                        'Downloading...',
+                        'Saving...',
                         style: TextStyle(
                           fontSize: 17,
                           fontWeight: FontWeight.w600,
@@ -612,7 +774,7 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
                           color: Colors.white, size: 22),
                       SizedBox(width: 12),
                       Text(
-                        'Download Receipt',
+                        'Save Screenshot',
                         style: TextStyle(
                           fontSize: 17,
                           fontWeight: FontWeight.w600,
@@ -624,7 +786,7 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
                   ),
           ),
         ),
-        const SizedBox(height: 14), // Increased spacing between buttons
+        const SizedBox(height: 14),
         // View Order History Button
         Expanded(
           child: _buildPremiumButton(
@@ -651,6 +813,24 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
         ),
       ],
     );
+  }
+
+  /// Download actual PDF from receipt service
+  Future<void> _downloadPDF() async {
+    if (_pdfUrl == null) return;
+
+    try {
+      final Uri pdfUri = Uri.parse(_pdfUrl!);
+      if (await canLaunchUrl(pdfUri)) {
+        await launchUrl(pdfUri, mode: LaunchMode.externalApplication);
+        _showPremiumSnackBar('Opening PDF receipt...');
+      } else {
+        _showPremiumSnackBar('Unable to open PDF', isError: true);
+      }
+    } catch (e) {
+      print('❌ Error opening PDF: $e');
+      _showPremiumSnackBar('Failed to open PDF: $e', isError: true);
+    }
   }
 
   Widget _buildPremiumButton({
@@ -908,9 +1088,9 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
     final Map<String, dynamic> newOrder = {
       'id':
           'ORD-${DateTime.now().millisecondsSinceEpoch.toString().substring(6)}',
-      'brand': widget.gasType,
-      'size': widget.gasWeight,
-      'price': widget.price,
+      'brand': _gasType,
+      'size': _gasWeight,
+      'price': _price,
       'date':
           '${DateTime.now().year}-${DateTime.now().month.toString().padLeft(2, '0')}-${DateTime.now().day.toString().padLeft(2, '0')}',
       'status': 'Delivered',
