@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1053429533068",
+    "project_id": "scan-gas",
+    "storage_bucket": "scan-gas.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1053429533068:android:5ea2af579d6fbd3617aea9",
+        "android_client_info": {
+          "package_name": "com.scangas.scangas"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDxjZF6-etGI_2meTIFdCvJJz87RzxdIeo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -18,6 +18,10 @@ dependencies:
   # State Management
   provider: ^6.1.1
 
+  # Firebase
+  firebase_core: ^3.8.0
+  firebase_messaging: ^15.2.0
+
   # Core Plugins
   mapbox_maps_flutter: ^2.3.0
   geolocator: ^14.0.2
@@ -48,20 +52,11 @@ flutter:
   uses-material-design: true
 
   assets:
-    - assets/mascot_splash.png # ✅ Splash mascot
-    - assets/mascot.png
-    - assets/home_mascot.png # ✅ Home screen mascot
-    - assets/icon.png
-    - assets/logo.png # ✅ App logo
-    - assets/gas_frame.png
-    - assets/splash.png
-    - assets/sign_up.png
-    - assets/gassy.png
+    - assets/mascot_splash.png
+    - assets/home_mascot.png
+    - assets/logo.png
     - assets/otp_mascot.png
     - assets/sign_up_mascot.png
-    - assets/progas_6kg.png
-    - assets/bike_mascot.png
-    - assets/payments_mascot.png
 
 flutter_launcher_icons:
   android: true
@@ -74,9 +69,13 @@ flutter_launcher_icons:
 
 flutter_native_splash:
   color: "#ffffff" # Background color (matches app theme)
-  image: assets/mascot_splash.png # Mascot image (centered)
+  image: assets/logo.png # Mascot image (centered)
   android_gravity: center # Prevent stretching
   fullscreen: true # Use full screen splash
+
+  android_12:
+    color: "#FFFFFF"
+    image: assets/logo.png
 
   android: true
   ios: true

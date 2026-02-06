@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
 import 'package:provider/provider.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 
 // Core imports
 import 'core/constants/app_constants.dart';
@@ -11,6 +13,7 @@ import 'core/services/api_service.dart';
 import 'core/services/auth_service.dart';
 import 'core/services/order_service.dart';
 import 'core/services/location_service.dart';
+import 'core/services/firebase_service.dart';
 import 'core/config/mapbox_config.dart';
 
 // Provider imports
@@ -22,7 +25,6 @@ import 'screens/sign_up_screen.dart';
 import 'screens/otp_screen.dart';
 import 'screens/scan_screen.dart';
 import 'screens/fresh_order_screen.dart';
-import 'screens/confirm_order_screen.dart' as confirm_order;
 import 'screens/driver_tracking_screen.dart';
 import 'screens/payment_screen.dart';
 import 'screens/receipt_screen.dart';
@@ -30,6 +32,17 @@ import 'screens/order_history_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Initialize Firebase (required for FCM)
+  try {
+    await Firebase.initializeApp();
+    print('🔥 Firebase initialized successfully');
+
+    // Register background message handler
+    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+  } catch (e) {
+    print('❌ Firebase initialization failed: $e');
+  }
 
   // Initialize Mapbox with access token
   MapboxOptions.setAccessToken(MapboxConfig.accessToken);
@@ -117,7 +130,6 @@ class ScanGasApp extends StatelessWidget {
       AppConstants.otpRoute: (context) => const OtpScreen(),
       AppConstants.homeRoute: (context) => const ScanScreen(),
       AppConstants.freshOrderRoute: (context) => const PlaceFreshOrderScreen(),
-      AppConstants.confirmOrderRoute: (context) => const confirm_order.ConfirmOrderScreen(),
       AppConstants.trackingRoute: (context) => const DriverTrackingScreen(),
       AppConstants.paymentRoute: (context) => const ConfirmPaymentScreen(
             cylinderImage: AppConstants.proGas6kgPath,
@@ -126,13 +138,16 @@ class ScanGasApp extends StatelessWidget {
             deliveryFee: AppConstants.sampleDeliveryFee,
           ),
       AppConstants.receiptRoute: (context) => ReceiptScreen(
-            gasType: AppConstants.sampleGasType,
-            gasWeight: AppConstants.sampleGasWeight,
-            gasImage: AppConstants.proGas6kgPath,
-            price: AppConstants.samplePriceValue,
+            orderId: 'sample-order-id',
+            paymentId: 'sample-payment-id',
+            totalAmount: AppConstants.sampleTotalPrice,
+            subtotal: AppConstants.samplePriceValue,
             deliveryFee: AppConstants.sampleDeliveryFee,
-            total: AppConstants.sampleTotalPrice,
-            orderDate: DateTime.now(),
+            paymentMethod: 'cash',
+            paidAt: DateTime.now(),
+            productName: '${AppConstants.sampleGasType} ${AppConstants.sampleGasWeight}',
+            quantity: 1,
+            unitPrice: AppConstants.samplePriceValue,
           ),
       AppConstants.orderHistoryRoute: (context) => const OrderHistoryScreen(),
     };

@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jwt_decoder/jwt_decoder.dart';
 import '../config/api_config.dart';
 import 'api_service.dart';
+import 'firebase_service.dart';
 
 /// Authentication service for handling user registration, login, and OTP verification
 class AuthService {
@@ -83,6 +84,13 @@ class AuthService {
       if (authResponse.user != null) {
         _currentUser = authResponse.user;
         await _saveUserToStorage(authResponse.user!);
+      }
+
+      // Initialize Firebase notifications after successful authentication
+      try {
+        await FirebaseService().initialize();
+      } catch (e) {
+        print('⚠️ Firebase initialization failed (non-blocking): $e');
       }
 
       return authResponse;
